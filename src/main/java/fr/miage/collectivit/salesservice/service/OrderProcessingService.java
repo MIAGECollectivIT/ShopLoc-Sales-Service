@@ -8,6 +8,7 @@ import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
 import fr.miage.collectivit.salesservice.dto.OrderResponse;
 import fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse;
 import fr.miage.collectivit.salesservice.dto.PageResponse;
+import fr.miage.collectivit.salesservice.dto.event.OrderGiftItemBreakdown;
 import fr.miage.collectivit.salesservice.dto.event.OrderPaidKafkaEvent;
 import fr.miage.collectivit.salesservice.dto.event.StoreOrderBreakdown;
 import fr.miage.collectivit.salesservice.exception.ForbiddenException;
@@ -659,6 +660,8 @@ public class OrderProcessingService {
 
   private OrderPaidKafkaEvent buildKafkaOrderPaidEvent(Order order) {
     List<StoreOrderBreakdown> breakdowns = computeStoreBreakdowns(order.getItems());
+    List<OrderGiftItemBreakdown> gifts = extractGiftBreakdowns(order.getItems());
+    int totalPoints = order.getTotalPointsCost() != null ? order.getTotalPointsCost() : 0;
     return new OrderPaidKafkaEvent(
         order.getOrderReference(),
         order.getCustomerId(),
@@ -666,7 +669,26 @@ public class OrderProcessingService {
         order.getTotalAmount(),
         order.getCurrency(),
         breakdowns,
-        Instant.now());
+        Instant.now(),
+        totalPoints,
+        gifts);
+  }
+
+  private List<OrderGiftItemBreakdown> extractGiftBreakdowns(List<OrderItem> items) {
+    if (items == null || items.isEmpty()) {
+      return Collections.emptyList();
+    }
+    return items.stream()
+        .filter(item -> item.getItemType() == OrderItemType.GIFT)
+        .map(
+            item ->
+                new OrderGiftItemBreakdown(
+                    item.getStoreUid(),
+                    item.getProductUid(),
+                    item.getProductName(),
+                    item.getQuantity() != null ? item.getQuantity() : 0,
+                    item.getPointsCost() != null ? item.getPointsCost() : 0))
+        .toList();
   }
 
   private List<StoreOrderBreakdown> computeStoreBreakdowns(List<OrderItem> items) {
