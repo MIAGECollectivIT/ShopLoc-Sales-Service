@@ -30,10 +30,11 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
   public static final String ATTR_RAW_TOKEN = "rawJwtToken";
 
   private static final String METHOD_OPTIONS = "OPTIONS";
-  private static final Set<String> PUBLIC_EXACT_PATHS = Set.of("/swagger-ui.html", "/error");
+  private static final Set<String> PUBLIC_EXACT_PATHS =
+      Set.of("/swagger-ui.html", "/error", "/actuator/health", "/actuator/info");
   private static final String DOCS_PREFIX = "/v3/api-docs";
   private static final String SWAGGER_PREFIX = "/swagger-ui";
-  private static final String ACTUATOR_PREFIX = "/actuator";
+  private static final String ACTUATOR_HEALTH_PREFIX = "/actuator/health/";
 
   private final JwtValidatorService jwtValidatorService;
 
@@ -106,9 +107,11 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
       RequiresRole requiresRole, HttpServletResponse response, String path, Exception ex)
       throws IOException {
     if (requiresRole != null) {
+      if (log.isDebugEnabled()) {
+        log.debug("Invalid token on protected endpoint {}: {}", path, ex.getMessage());
+      }
       response.sendError(
-          HttpServletResponse.SC_UNAUTHORIZED,
-          "Invalid or expired authentication token: " + ex.getMessage());
+          HttpServletResponse.SC_UNAUTHORIZED, "Invalid or expired authentication token.");
       return false;
     }
     if (log.isDebugEnabled()) {
@@ -158,6 +161,6 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
     }
     return path.startsWith(DOCS_PREFIX)
         || path.startsWith(SWAGGER_PREFIX)
-        || path.startsWith(ACTUATOR_PREFIX);
+        || path.startsWith(ACTUATOR_HEALTH_PREFIX);
   }
 }

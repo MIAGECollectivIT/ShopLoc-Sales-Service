@@ -106,16 +106,7 @@ public class PaymentController {
       @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
       @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
       HttpServletRequest request) {
-    String authenticatedRole = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
-    String authenticatedUserId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
-    String targetUserId = userId.toString();
-
-    if (!UserRole.ADMIN.name().equalsIgnoreCase(authenticatedRole)
-        && (authenticatedUserId == null || !authenticatedUserId.equalsIgnoreCase(targetUserId))) {
-      throw new ForbiddenException(
-          "Access denied: you do not have permission to view transactions of another user");
-    }
-
+    String targetUserId = verifyUserTransactionsAccess(userId, request);
     return ResponseEntity.ok(paymentService.getUserTransactions(targetUserId, from, to));
   }
 
@@ -142,6 +133,11 @@ public class PaymentController {
       @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
       Pageable pageable,
       HttpServletRequest request) {
+    String targetUserId = verifyUserTransactionsAccess(userId, request);
+    return ResponseEntity.ok(paymentService.getUserTransactions(targetUserId, from, to, pageable));
+  }
+
+  private String verifyUserTransactionsAccess(UUID userId, HttpServletRequest request) {
     String authenticatedRole = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
     String authenticatedUserId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
     String targetUserId = userId.toString();
@@ -151,8 +147,7 @@ public class PaymentController {
       throw new ForbiddenException(
           "Access denied: you do not have permission to view transactions of another user");
     }
-
-    return ResponseEntity.ok(paymentService.getUserTransactions(targetUserId, from, to, pageable));
+    return targetUserId;
   }
 
   private void verifyPaymentAccess(String reference, String role, String userId) {
