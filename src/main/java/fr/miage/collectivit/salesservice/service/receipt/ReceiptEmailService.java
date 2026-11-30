@@ -80,9 +80,7 @@ public class ReceiptEmailService {
       if (sent) {
         orderProcessingService.markReceiptSent(orderResponse.orderReference());
         log.info(
-            "Receipt email successfully dispatched for order {} to {}",
-            orderResponse.orderReference(),
-            orderResponse.customerEmail());
+            "Receipt email successfully dispatched for order {}", orderResponse.orderReference());
       }
     } catch (Exception ex) {
       log.error(
@@ -138,8 +136,7 @@ public class ReceiptEmailService {
 
     if (mailSender == null) {
       log.info(
-          "JavaMailSender is not configured. Simulated receipt email to {} for order {} with {} bytes PDF attachment",
-          recipient,
+          "JavaMailSender is not configured. Simulated receipt email for order {} with {} bytes PDF attachment",
           order.orderReference(),
           pdfBytes.length);
       return true; // Mark as delivered in mock / test mode

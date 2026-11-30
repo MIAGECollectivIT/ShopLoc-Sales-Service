@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.dto.PhysicalSaleRequest;
 import fr.miage.collectivit.salesservice.dto.PhysicalSaleResponse;
 import fr.miage.collectivit.salesservice.exception.GlobalExceptionHandler;
@@ -17,6 +18,7 @@ import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
 import fr.miage.collectivit.salesservice.service.PhysicalSaleService;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,6 +35,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class PhysicalSaleControllerTest {
 
   @Mock private PhysicalSaleService physicalSaleService;
+  @Mock private StoreClient storeClient;
 
   private MockMvc mockMvc;
   private ObjectMapper objectMapper;
@@ -40,7 +43,8 @@ class PhysicalSaleControllerTest {
   @BeforeEach
   void setUp() {
     mockMvc =
-        MockMvcBuilders.standaloneSetup(new PhysicalSaleController(physicalSaleService))
+        MockMvcBuilders.standaloneSetup(
+                new PhysicalSaleController(physicalSaleService, storeClient))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
     objectMapper = new ObjectMapper();
@@ -72,6 +76,7 @@ class PhysicalSaleControllerTest {
             "COMPLETED",
             Instant.now().toString());
 
+    when(storeClient.getMerchantStoreUids(any())).thenReturn(Set.of(storeUid));
     when(physicalSaleService.recordPhysicalSale(any(PhysicalSaleRequest.class), eq("merchant-1")))
         .thenReturn(response);
 

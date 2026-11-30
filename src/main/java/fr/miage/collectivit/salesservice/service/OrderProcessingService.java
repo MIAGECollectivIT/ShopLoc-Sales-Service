@@ -25,7 +25,6 @@ import fr.miage.collectivit.salesservice.repository.WalletTransactionRepository;
 import fr.miage.collectivit.salesservice.security.UserRole;
 import fr.miage.collectivit.salesservice.service.receipt.OrderPaidEvent;
 import java.math.BigDecimal;
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -74,7 +73,6 @@ public class OrderProcessingService {
 
   public static final Duration DEFAULT_LOCK_DURATION = Duration.ofMinutes(30);
   private static final int SINGLE_ITEM_COUNT = 1;
-  private static final SecureRandom RANDOM = new SecureRandom();
 
   private final OrderRepository orderRepository;
   private final StoreClient storeClient;
@@ -111,11 +109,15 @@ public class OrderProcessingService {
             .toList();
     List<CreateOrderItemRequest> giftItems =
         request.items().stream().filter(i -> i.resolvedItemType() == OrderItemType.GIFT).toList();
+    if (!giftItems.isEmpty() && loyaltyHoldClient == null) {
+      throw new IllegalStateException(
+          "Loyalty service client is not configured to reserve gift items");
+    }
 
     List<ReservedItem> reservedItems = reserveStock(productItems);
     boolean holdCreated = false;
     try {
-      if (!giftItems.isEmpty() && loyaltyHoldClient != null) {
+      if (!giftItems.isEmpty()) {
         holdCreated = reserveGiftHold(order, giftItems, customerId);
       }
       return transactionTemplate != null
@@ -146,22 +148,34 @@ public class OrderProcessingService {
         loyaltyHoldClient.createHold(
             new LoyaltyHoldClient.CreateHoldRequest(
                 order.getOrderReference(), customerId, order.getExpiresAt(), holdItems));
-    if (hold != null && hold.items() != null) {
-      Map<UUID, Integer> unitCostByGift = new LinkedHashMap<>();
-      for (LoyaltyHoldClient.HoldItemResponse hItem : hold.items()) {
+    if (hold == null || hold.items() == null) {
+      if (hold != null) {
+        loyaltyHoldClient.releaseHold(order.getOrderReference());
+      }
+      throw new IllegalStateException(
+          "Loyalty service returned an empty hold response for gift reservation");
+    }
+    Map<UUID, Integer> unitCostByGift = new LinkedHashMap<>();
+    for (LoyaltyHoldClient.HoldItemResponse hItem : hold.items()) {
+      if (hItem.giftUid() != null) {
         unitCostByGift.put(hItem.giftUid(), hItem.unitPointsCost());
       }
-      int totalPoints = 0;
-      for (OrderItem item : order.getItems()) {
-        if (item.getItemType() == OrderItemType.GIFT) {
-          int unitPts = unitCostByGift.getOrDefault(item.getProductUid(), 0);
-          int linePts = unitPts * item.getQuantity();
-          item.setPointsCost(linePts);
-          totalPoints += linePts;
-        }
-      }
-      order.setTotalPointsCost(totalPoints);
     }
+    int totalPoints = 0;
+    for (OrderItem item : order.getItems()) {
+      if (item.getItemType() == OrderItemType.GIFT) {
+        Integer unitPts = unitCostByGift.get(item.getProductUid());
+        if (unitPts == null || unitPts <= 0) {
+          loyaltyHoldClient.releaseHold(order.getOrderReference());
+          throw new IllegalStateException(
+              "Invalid or missing points cost in loyalty hold for gift " + item.getProductUid());
+        }
+        int linePts = unitPts * item.getQuantity();
+        item.setPointsCost(linePts);
+        totalPoints += linePts;
+      }
+    }
+    order.setTotalPointsCost(totalPoints);
     return true;
   }
 
@@ -276,6 +290,7 @@ public class OrderProcessingService {
     return PageResponse.from(orders.map(this::mapToResponse));
   }
 
+  @Transactional(readOnly = true)
   public Optional<Order> resolveOrder(String identifier) {
     if (identifier == null || identifier.isBlank()) {
       return Optional.empty();
