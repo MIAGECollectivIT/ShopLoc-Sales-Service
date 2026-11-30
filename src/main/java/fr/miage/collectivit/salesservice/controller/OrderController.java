@@ -302,7 +302,7 @@ public class OrderController {
     if (isPaidTransition
         && (UserRole.CLIENT.name().equalsIgnoreCase(role)
             || UserRole.MERCHANT.name().equalsIgnoreCase(role))) {
-      orderProcessingService.verifyOrderPaymentSettled(existingOrder.orderReference());
+      orderProcessingService.verifyOrderPaymentSettled(reference);
     }
 
     return ResponseEntity.ok(

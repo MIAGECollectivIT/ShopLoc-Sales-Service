@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import fr.miage.collectivit.salesservice.bdd.common.AbstractScenario;
 import fr.miage.collectivit.salesservice.bdd.common.ScenarioContext;
 import fr.miage.collectivit.salesservice.client.LoyaltyRateClient;
+import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.model.PhysicalSaleTransaction;
 import fr.miage.collectivit.salesservice.repository.PhysicalSaleTransactionRepository;
 import io.cucumber.java.Before;
@@ -40,6 +41,7 @@ public class PhysicalSaleSteps extends AbstractScenario {
   private final WebApplicationContext webApplicationContext;
   private final ScenarioContext scenarioContext;
   private final LoyaltyRateClient loyaltyRateClient;
+  private final StoreClient storeClient;
   private final PhysicalSaleTransactionRepository physicalSaleTransactionRepository;
 
   private MockMvc mockMvc;
@@ -109,6 +111,14 @@ public class PhysicalSaleSteps extends AbstractScenario {
             storeUid,
             clientCode,
             amount);
+
+    RestClient.Builder storeBuilder = RestClient.builder().baseUrl("http://localhost:8089");
+    MockRestServiceServer storeMockServer = MockRestServiceServer.bindTo(storeBuilder).build();
+    storeMockServer
+        .expect(ExpectedCount.manyTimes(), requestTo("http://localhost:8089/v1/stores/me"))
+        .andExpect(method(HttpMethod.GET))
+        .andRespond(withSuccess("[{\"uid\":\"" + storeUid + "\"}]", MediaType.APPLICATION_JSON));
+    storeClient.setRestClient(storeBuilder.build());
 
     MockHttpServletRequestBuilder requestBuilder =
         post(PHYSICAL_SALES_ENDPOINT).contentType(MediaType.APPLICATION_JSON).content(payload);
