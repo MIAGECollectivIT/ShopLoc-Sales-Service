@@ -49,15 +49,20 @@ class OrderControllerTest {
   @Mock private OrderProcessingService orderProcessingService;
   @Mock private ReceiptPdfService receiptPdfService;
   @Mock private ReceiptEmailService receiptEmailService;
+  @Mock private fr.miage.collectivit.salesservice.client.StoreClient storeClient;
 
   private MockMvc mockMvc;
   private ObjectMapper objectMapper;
+
+  private static final UUID STORE_UID_1 = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final UUID PRODUCT_UID_2 = UUID.fromString("22222222-2222-2222-2222-222222222222");
 
   @BeforeEach
   void setUp() {
     mockMvc =
         MockMvcBuilders.standaloneSetup(
-                new OrderController(orderProcessingService, receiptPdfService, receiptEmailService))
+                new OrderController(
+                    orderProcessingService, receiptPdfService, receiptEmailService, storeClient))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
 
@@ -69,20 +74,28 @@ class OrderControllerTest {
   @DisplayName("POST /v1/sales/orders should create order and return 201 Created")
   void shouldCreateOrderSuccessfully() throws Exception {
     CreateOrderItemRequest item1 =
-        new CreateOrderItemRequest(1L, "Le Moulin", 2L, "Baguette", new BigDecimal("1.35"), 2);
+        new CreateOrderItemRequest(
+            STORE_UID_1, "Le Moulin", PRODUCT_UID_2, "Baguette", new BigDecimal("1.35"), 2);
     CreateOrderRequest request =
         new CreateOrderRequest(List.of(item1), "CLI-123", "client@test.fr");
 
     OrderItemResponse itemResp =
         new OrderItemResponse(
-            1L, 1L, "Le Moulin", 2L, "Baguette", new BigDecimal("1.35"), 2, new BigDecimal("2.70"));
+            UUID.randomUUID(),
+            STORE_UID_1,
+            "Le Moulin",
+            PRODUCT_UID_2,
+            "Baguette",
+            new BigDecimal("1.35"),
+            2,
+            new BigDecimal("2.70"));
     OrderStoreSummaryResponse storeSummary =
         new OrderStoreSummaryResponse(
-            1L, "Le Moulin", new BigDecimal("2.70"), 2, List.of(itemResp));
+            STORE_UID_1, "Le Moulin", new BigDecimal("2.70"), 2, List.of(itemResp));
 
     OrderResponse response =
         new OrderResponse(
-            10L,
+            UUID.randomUUID(),
             "CMD-CC-20261110-9999",
             "cust-1",
             "client@test.fr",
@@ -103,9 +116,11 @@ class OrderControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
         .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.uid").isNotEmpty())
         .andExpect(jsonPath("$.orderReference").value("CMD-CC-20261110-9999"))
         .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"))
         .andExpect(jsonPath("$.totalAmount").value(2.70))
+        .andExpect(jsonPath("$.storeSummaries[0].storeUid").value(STORE_UID_1.toString()))
         .andExpect(jsonPath("$.storeSummaries[0].storeName").value("Le Moulin"))
         .andExpect(jsonPath("$.storeSummaries[0].subtotal").value(2.70));
   }
@@ -128,7 +143,8 @@ class OrderControllerTest {
   @DisplayName("POST /v1/sales/orders should return 400 Bad Request when unit price is invalid")
   void shouldReturn400WhenPriceInvalid() throws Exception {
     CreateOrderItemRequest invalidItem =
-        new CreateOrderItemRequest(1L, "Store", 2L, "Product", new BigDecimal("-1.00"), 1);
+        new CreateOrderItemRequest(
+            STORE_UID_1, "Store", PRODUCT_UID_2, "Product", new BigDecimal("-1.00"), 1);
     CreateOrderRequest request = new CreateOrderRequest(List.of(invalidItem), null, null);
 
     mockMvc
@@ -144,7 +160,7 @@ class OrderControllerTest {
   void shouldGetOrderByReference() throws Exception {
     OrderResponse response =
         new OrderResponse(
-            10L,
+            UUID.randomUUID(),
             "CMD-CC-20261110-9999",
             "cust-1",
             "client@test.fr",
@@ -175,7 +191,7 @@ class OrderControllerTest {
   void shouldReturn403WhenClientAccessesAnotherOrder() throws Exception {
     OrderResponse response =
         new OrderResponse(
-            10L,
+            UUID.randomUUID(),
             "CMD-CC-20261110-9999",
             "cust-other",
             "other@test.fr",
@@ -205,7 +221,7 @@ class OrderControllerTest {
   void shouldGetOrderByReferenceForAdmin() throws Exception {
     OrderResponse response =
         new OrderResponse(
-            10L,
+            UUID.randomUUID(),
             "CMD-CC-20261110-9999",
             "cust-other",
             "other@test.fr",
@@ -234,7 +250,7 @@ class OrderControllerTest {
   void shouldListOrdersForCaller() throws Exception {
     OrderResponse response =
         new OrderResponse(
-            10L,
+            UUID.randomUUID(),
             "CMD-CC-20261110-9999",
             "cust-1",
             "client@test.fr",
@@ -278,7 +294,7 @@ class OrderControllerTest {
 
     OrderResponse response =
         new OrderResponse(
-            10L,
+            UUID.randomUUID(),
             "CMD-CC-20261110-9999",
             "cust-1",
             "client@test.fr",
@@ -313,7 +329,7 @@ class OrderControllerTest {
 
     OrderResponse existingOrder =
         new OrderResponse(
-            10L,
+            UUID.randomUUID(),
             "CMD-CC-20261110-9999",
             "cust-1",
             "client@test.fr",
@@ -328,7 +344,7 @@ class OrderControllerTest {
 
     OrderResponse paidOrder =
         new OrderResponse(
-            10L,
+            UUID.randomUUID(),
             "CMD-CC-20261110-9999",
             "cust-1",
             "client@test.fr",
@@ -365,7 +381,7 @@ class OrderControllerTest {
 
     OrderResponse existingOrder =
         new OrderResponse(
-            10L,
+            UUID.randomUUID(),
             "CMD-CC-20261110-9999",
             "cust-1",
             "client@test.fr",
@@ -404,7 +420,7 @@ class OrderControllerTest {
 
     OrderResponse existingOrder =
         new OrderResponse(
-            10L,
+            UUID.randomUUID(),
             "CMD-CC-20261110-9999",
             "cust-1",
             "client@test.fr",
@@ -419,7 +435,7 @@ class OrderControllerTest {
 
     OrderResponse cancelledOrder =
         new OrderResponse(
-            10L,
+            UUID.randomUUID(),
             "CMD-CC-20261110-9999",
             "cust-1",
             "client@test.fr",
@@ -456,7 +472,7 @@ class OrderControllerTest {
 
     OrderResponse paidOrder =
         new OrderResponse(
-            10L,
+            UUID.randomUUID(),
             "CMD-CC-20261110-9999",
             "cust-1",
             "client@test.fr",
@@ -504,10 +520,11 @@ class OrderControllerTest {
   }
 
   @Test
-  @DisplayName("POST /v1/sales/orders should return 400 Bad Request when storeId is null")
-  void shouldReturn400WhenStoreIdNull() throws Exception {
+  @DisplayName("POST /v1/sales/orders should return 400 Bad Request when storeUid is null")
+  void shouldReturn400WhenStoreUidNull() throws Exception {
     CreateOrderItemRequest invalidItem =
-        new CreateOrderItemRequest(null, "Store", 2L, "Product", new BigDecimal("5.00"), 1);
+        new CreateOrderItemRequest(
+            null, "Store", PRODUCT_UID_2, "Product", new BigDecimal("5.00"), 1);
     CreateOrderRequest request = new CreateOrderRequest(List.of(invalidItem), null, null);
 
     mockMvc
@@ -520,10 +537,11 @@ class OrderControllerTest {
   }
 
   @Test
-  @DisplayName("POST /v1/sales/orders should return 400 Bad Request when productId is null")
-  void shouldReturn400WhenProductIdNull() throws Exception {
+  @DisplayName("POST /v1/sales/orders should return 400 Bad Request when productUid is null")
+  void shouldReturn400WhenProductUidNull() throws Exception {
     CreateOrderItemRequest invalidItem =
-        new CreateOrderItemRequest(1L, "Store", null, "Product", new BigDecimal("5.00"), 1);
+        new CreateOrderItemRequest(
+            STORE_UID_1, "Store", null, "Product", new BigDecimal("5.00"), 1);
     CreateOrderRequest request = new CreateOrderRequest(List.of(invalidItem), null, null);
 
     mockMvc
@@ -539,7 +557,8 @@ class OrderControllerTest {
   @DisplayName("POST /v1/sales/orders should return 400 Bad Request when productName is blank")
   void shouldReturn400WhenProductNameBlank() throws Exception {
     CreateOrderItemRequest invalidItem =
-        new CreateOrderItemRequest(1L, "Store", 2L, "   ", new BigDecimal("5.00"), 1);
+        new CreateOrderItemRequest(
+            STORE_UID_1, "Store", PRODUCT_UID_2, "   ", new BigDecimal("5.00"), 1);
     CreateOrderRequest request = new CreateOrderRequest(List.of(invalidItem), null, null);
 
     mockMvc
@@ -570,7 +589,6 @@ class OrderControllerTest {
     String ref = "CMD-CC-20261113-1111";
     OrderResponse paidOrder =
         new OrderResponse(
-            1L,
             UUID.randomUUID(),
             ref,
             "user-10",
@@ -610,7 +628,6 @@ class OrderControllerTest {
     String ref = "CMD-CC-20261113-3333";
     OrderResponse completedOrder =
         new OrderResponse(
-            3L,
             UUID.randomUUID(),
             ref,
             "user-10",
@@ -651,7 +668,6 @@ class OrderControllerTest {
     String ref = "CMD-CC-20261113-2222";
     OrderResponse pendingOrder =
         new OrderResponse(
-            2L,
             UUID.randomUUID(),
             ref,
             "user-10",
@@ -684,7 +700,6 @@ class OrderControllerTest {
     String ref = "CMD-CC-20261113-3333";
     OrderResponse paidOrder =
         new OrderResponse(
-            3L,
             UUID.randomUUID(),
             ref,
             "user-10",
@@ -716,7 +731,6 @@ class OrderControllerTest {
     String ref = "CMD-CC-20261113-4444";
     OrderResponse paidOrder =
         new OrderResponse(
-            4L,
             UUID.randomUUID(),
             ref,
             "user-10",
@@ -742,5 +756,76 @@ class OrderControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.success").value(true))
         .andExpect(jsonPath("$.orderReference").value(ref));
+  }
+
+  @Test
+  @DisplayName("POST /v1/sales/orders/{ref}/itinerary should return optimized itinerary")
+  void shouldCalculateOrderItinerarySuccessfully() throws Exception {
+    String ref = "CMD-CC-20261113-ITIN";
+    UUID storeUid = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse summary =
+        new fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse(
+            storeUid, "Store Test", new BigDecimal("10.00"), 1, List.of());
+
+    OrderResponse order =
+        new OrderResponse(
+            UUID.randomUUID(),
+            ref,
+            "user-10",
+            "client@example.com",
+            "CLT-10",
+            new BigDecimal("10.00"),
+            "EUR",
+            "PAID",
+            Instant.now().plusSeconds(1800),
+            Instant.now(),
+            List.of(summary),
+            List.of(),
+            null);
+
+    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref)).thenReturn(order);
+
+    var mockResponse =
+        new fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryResponse(
+            new fr.miage.collectivit.salesservice.dto.itinerary.ItineraryOriginResponse(
+                "Depart", 50.6, 3.0, true),
+            new fr.miage.collectivit.salesservice.dto.itinerary.ItineraryStepResponse(
+                1,
+                storeUid,
+                "Store Test",
+                "Address 1",
+                50.63,
+                3.06,
+                1.2,
+                4,
+                Instant.now(),
+                true,
+                false,
+                false,
+                "09:00-19:00",
+                null),
+            List.of(),
+            1.2,
+            4,
+            fr.miage.collectivit.salesservice.dto.itinerary.TransportMode.DRIVING,
+            "https://www.google.com/maps/dir/?api=1&origin=50.6,3.0&destination=50.63,3.06&travelmode=driving",
+            false,
+            List.of());
+
+    org.mockito.Mockito.when(storeClient.optimizeItinerary(any())).thenReturn(mockResponse);
+
+    mockMvc
+        .perform(
+            post("/v1/sales/orders/" + ref + "/itinerary")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"originLatitude\": 50.6, \"originLongitude\": 3.0}")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.CLIENT.name())
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ID, "user-10"))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.googleMapsUrl")
+                .value(
+                    "https://www.google.com/maps/dir/?api=1&origin=50.6,3.0&destination=50.63,3.06&travelmode=driving"))
+        .andExpect(jsonPath("$.totalDistanceKm").value(1.2));
   }
 }

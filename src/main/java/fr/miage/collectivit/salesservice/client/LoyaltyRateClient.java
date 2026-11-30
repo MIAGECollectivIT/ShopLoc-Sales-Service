@@ -2,14 +2,17 @@ package fr.miage.collectivit.salesservice.client;
 
 import fr.miage.collectivit.salesservice.dto.MerchantLoyaltyRateDto;
 import fr.miage.collectivit.salesservice.security.ServiceTokenProvider;
+import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.UUID;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -27,11 +30,23 @@ public class LoyaltyRateClient {
       ServiceTokenProvider serviceTokenProvider,
       @Value("${services.loyalty.url:http://loyalty-service:8080}") String loyaltyServiceUrl) {
     this.serviceTokenProvider = serviceTokenProvider;
-    SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-    requestFactory.setConnectTimeout(Duration.ofSeconds(3));
-    requestFactory.setReadTimeout(Duration.ofSeconds(5));
     this.restClient =
-        RestClient.builder().baseUrl(loyaltyServiceUrl).requestFactory(requestFactory).build();
+        RestClient.builder()
+            .baseUrl(loyaltyServiceUrl)
+            .requestFactory(createClientHttpRequestFactory())
+            .build();
+  }
+
+  @SuppressWarnings("PMD.CloseResource")
+  private static ClientHttpRequestFactory createClientHttpRequestFactory() {
+    HttpClient httpClient =
+        HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(3))
+            .build();
+    JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+    factory.setReadTimeout(Duration.ofSeconds(5));
+    return factory;
   }
 
   public LoyaltyRateClient(RestClient restClient) {
@@ -43,11 +58,11 @@ public class LoyaltyRateClient {
     this.restClient = restClient;
   }
 
-  public MerchantLoyaltyRateDto getStoreLoyaltyRate(Long storeId) {
+  public MerchantLoyaltyRateDto getStoreLoyaltyRate(UUID storeUid) {
     String token =
         serviceTokenProvider != null ? serviceTokenProvider.generateServiceToken() : null;
     try {
-      var requestBuilder = restClient.get().uri("/v1/loyalty/merchants/{storeId}/rates", storeId);
+      var requestBuilder = restClient.get().uri("/v1/loyalty/merchants/{storeUid}/rates", storeUid);
       if (token != null && !token.isBlank()) {
         requestBuilder.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
       }
@@ -60,7 +75,7 @@ public class LoyaltyRateClient {
                     if (log.isDebugEnabled()) {
                       log.debug(
                           "Custom loyalty rate not found for store {} (status {}), using default",
-                          storeId,
+                          storeUid,
                           response.getStatusCode());
                     }
                   })
@@ -73,10 +88,10 @@ public class LoyaltyRateClient {
       if (log.isWarnEnabled()) {
         log.warn(
             "Unable to query loyalty rates for store {} from Loyalty Service: {}. Falling back to default rate.",
-            storeId,
+            storeUid,
             ex.getMessage());
       }
     }
-    return MerchantLoyaltyRateDto.defaultForStore(storeId);
+    return MerchantLoyaltyRateDto.defaultForStore(storeUid);
   }
 }

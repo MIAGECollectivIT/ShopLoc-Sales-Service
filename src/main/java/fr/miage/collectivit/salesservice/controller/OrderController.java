@@ -2,6 +2,7 @@ package fr.miage.collectivit.salesservice.controller;
 
 import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
 import fr.miage.collectivit.salesservice.dto.OrderResponse;
+import fr.miage.collectivit.salesservice.dto.PageResponse;
 import fr.miage.collectivit.salesservice.dto.UpdateOrderStatusRequest;
 import fr.miage.collectivit.salesservice.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.model.OrderStatus;
@@ -19,7 +20,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -42,7 +47,8 @@ import org.springframework.web.server.ResponseStatusException;
 @SuppressWarnings({
   "PMD.ExcessiveImports",
   "PMD.AvoidDuplicateLiterals",
-  "PMD.CouplingBetweenObjects"
+  "PMD.CouplingBetweenObjects",
+  "PMD.TooManyMethods"
 })
 public class OrderController {
 
@@ -52,6 +58,7 @@ public class OrderController {
   private final OrderProcessingService orderProcessingService;
   private final ReceiptPdfService receiptPdfService;
   private final ReceiptEmailService receiptEmailService;
+  private final fr.miage.collectivit.salesservice.client.StoreClient storeClient;
 
   @PostMapping
   @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
@@ -78,6 +85,51 @@ public class OrderController {
     return ResponseEntity.status(HttpStatus.CREATED).body(response);
   }
 
+  @GetMapping("/customers/{userId}/stores/{storeUid}/has-purchase")
+  @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
+  @Operation(summary = "Check whether a customer has at least one settled purchase in a store")
+  public ResponseEntity<Map<String, Boolean>> hasCustomerPurchasedInStore(
+      @PathVariable String userId, @PathVariable UUID storeUid, HttpServletRequest request) {
+    verifySelfOrPrivileged(userId, request);
+    String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
+    if (UserRole.MERCHANT.name().equalsIgnoreCase(role)) {
+      String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
+      Set<UUID> merchantStoreUids = storeClient.getMerchantStoreUids(rawToken);
+      if (!merchantStoreUids.contains(storeUid)) {
+        throw new ForbiddenException(
+            "Access denied: merchants can only check purchases for their own stores");
+      }
+    }
+    boolean hasPurchase = orderProcessingService.hasCustomerPurchasedInStore(userId, storeUid);
+    return ResponseEntity.ok(Map.of("hasPurchase", hasPurchase));
+  }
+
+  @GetMapping("/customers/{userId}/purchased-stores")
+  @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
+  @Operation(summary = "List store UIDs where a customer has at least one settled purchase")
+  public ResponseEntity<List<UUID>> getCustomerPurchasedStores(
+      @PathVariable String userId, HttpServletRequest request) {
+    verifySelfOrPrivileged(userId, request);
+    List<UUID> purchasedStores = orderProcessingService.getCustomerPurchasedStoreUids(userId);
+    String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
+    if (UserRole.MERCHANT.name().equalsIgnoreCase(role)) {
+      String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
+      Set<UUID> merchantStoreUids = storeClient.getMerchantStoreUids(rawToken);
+      purchasedStores = purchasedStores.stream().filter(merchantStoreUids::contains).toList();
+    }
+    return ResponseEntity.ok(purchasedStores);
+  }
+
+  private void verifySelfOrPrivileged(String targetUserId, HttpServletRequest request) {
+    String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
+    if (UserRole.CLIENT.name().equalsIgnoreCase(role)) {
+      String callerUserId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
+      if (callerUserId == null || !callerUserId.equals(targetUserId)) {
+        throw new ForbiddenException("Access denied: clients can only query their own purchases");
+      }
+    }
+  }
+
   @GetMapping
   @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
   @Operation(
@@ -94,6 +146,24 @@ public class OrderController {
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
 
     return ResponseEntity.ok(orderProcessingService.getOrders(userId, role));
+  }
+
+  @GetMapping("/page")
+  @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
+  @Operation(
+      summary = "List paginated orders for authenticated caller",
+      description = "Returns paginated order history.")
+  @ApiResponses(
+      value = {
+        @ApiResponse(responseCode = "200", description = "Orders retrieved successfully"),
+        @ApiResponse(responseCode = CODE_401, description = MSG_UNAUTHORIZED)
+      })
+  public ResponseEntity<PageResponse<OrderResponse>> getOrdersPage(
+      Pageable pageable, HttpServletRequest request) {
+    String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
+    String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
+
+    return ResponseEntity.ok(orderProcessingService.getOrders(userId, role, pageable));
   }
 
   @GetMapping("/{reference}")
@@ -122,6 +192,74 @@ public class OrderController {
     return ResponseEntity.ok(order);
   }
 
+  @PostMapping("/{reference}/itinerary")
+  @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
+  @Operation(
+      summary = "Calculate optimized Click & Collect pickup tour for order",
+      description =
+          "Extracts store pickup locations from the order and calls Store Service to compute the optimal route and Google Maps link.")
+  @ApiResponses(
+      value = {
+        @ApiResponse(responseCode = "200", description = "Itinerary calculated successfully"),
+        @ApiResponse(responseCode = CODE_401, description = MSG_UNAUTHORIZED),
+        @ApiResponse(responseCode = "404", description = "Order not found")
+      })
+  public ResponseEntity<fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryResponse>
+      getOrderItinerary(
+          @PathVariable String reference,
+          @RequestBody(required = false)
+              fr.miage.collectivit.salesservice.dto.itinerary.OrderItineraryRequest request,
+          HttpServletRequest httpRequest) {
+    String role = (String) httpRequest.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
+    String userId = (String) httpRequest.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
+    String rawToken = (String) httpRequest.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
+
+    OrderResponse order = orderProcessingService.getOrderByReference(reference);
+    verifyOrderReadAccess(order, role, userId, rawToken);
+
+    if (order.storeSummaries() == null || order.storeSummaries().isEmpty()) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Aucun commerce associé à cette commande.");
+    }
+
+    List<UUID> storeUids =
+        order.storeSummaries().stream()
+            .map(fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse::storeUid)
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList();
+
+    var optRequest = buildOptimizeRequest(storeUids, request);
+    var response = storeClient.optimizeItinerary(optRequest);
+    return ResponseEntity.ok(response);
+  }
+
+  private fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryRequest
+      buildOptimizeRequest(
+          List<UUID> storeUids,
+          fr.miage.collectivit.salesservice.dto.itinerary.OrderItineraryRequest request) {
+    if (request == null) {
+      return new fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryRequest(
+          storeUids,
+          null,
+          null,
+          null,
+          fr.miage.collectivit.salesservice.dto.itinerary.TransportMode.DRIVING,
+          null);
+    }
+    var transportMode =
+        request.transportMode() != null
+            ? request.transportMode()
+            : fr.miage.collectivit.salesservice.dto.itinerary.TransportMode.DRIVING;
+    return new fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryRequest(
+        storeUids,
+        request.originLatitude(),
+        request.originLongitude(),
+        request.originAddress(),
+        transportMode,
+        request.departureTime());
+  }
+
   @PatchMapping("/{reference}/status")
   @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
   @Operation(
@@ -148,8 +286,8 @@ public class OrderController {
     OrderResponse existingOrder = orderProcessingService.getOrderByReference(reference);
     verifyOrderReadAccess(existingOrder, role, userId, rawToken);
 
+    boolean isPaidTransition = OrderStatus.PAID.name().equalsIgnoreCase(requestDto.status());
     if (UserRole.CLIENT.name().equalsIgnoreCase(role)) {
-      boolean isPaidTransition = OrderStatus.PAID.name().equalsIgnoreCase(requestDto.status());
       boolean isAllowedStatus =
           isPaidTransition || OrderStatus.CANCELLED.name().equalsIgnoreCase(requestDto.status());
       if (!isAllowedStatus) {
@@ -160,9 +298,11 @@ public class OrderController {
         throw new ForbiddenException(
             "Access denied: clients can only cancel orders in PENDING_PAYMENT status");
       }
-      if (isPaidTransition) {
-        orderProcessingService.verifyOrderPaymentSettled(existingOrder.orderReference());
-      }
+    }
+    if (isPaidTransition
+        && (UserRole.CLIENT.name().equalsIgnoreCase(role)
+            || UserRole.MERCHANT.name().equalsIgnoreCase(role))) {
+      orderProcessingService.verifyOrderPaymentSettled(reference);
     }
 
     return ResponseEntity.ok(

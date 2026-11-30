@@ -1,5 +1,6 @@
 package fr.miage.collectivit.salesservice.service;
 
+import fr.miage.collectivit.salesservice.dto.PageResponse;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationRequest;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationResponse;
 import fr.miage.collectivit.salesservice.dto.WalletDebitRequest;
@@ -22,6 +23,8 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,7 +38,8 @@ import org.springframework.transaction.annotation.Transactional;
 @SuppressWarnings({
   "PMD.LawOfDemeter",
   "PMD.AvoidDuplicateLiterals",
-  "PMD.AvoidCatchingGenericException"
+  "PMD.AvoidCatchingGenericException",
+  "PMD.TooManyMethods"
 })
 public class WalletService {
 
@@ -63,6 +67,7 @@ public class WalletService {
               try {
                 return walletRepository.save(
                     Wallet.builder()
+                        .uid(UUID.randomUUID())
                         .userId(trimmedUserId)
                         .balance(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP))
                         .currency(DEFAULT_CURRENCY)
@@ -143,17 +148,18 @@ public class WalletService {
     String effectiveKey =
         (idempotencyKey != null && !idempotencyKey.isBlank()) ? idempotencyKey.trim() : null;
 
+    BigDecimal amount = request.amount().setScale(2, RoundingMode.HALF_UP);
+    validateReloadAmount(amount);
+
+    // Lock the citizen wallet first to serialize operations and guarantee accurate rolling limit
+    // and idempotency checks
+    Wallet wallet = getOrCreateWalletEntityForUpdate(trimmedUserId);
+
     Optional<WalletResponse> replayed = checkIdempotentReload(trimmedUserId, effectiveKey);
     if (replayed.isPresent()) {
       return replayed.get();
     }
 
-    BigDecimal amount = request.amount().setScale(2, RoundingMode.HALF_UP);
-    validateReloadAmount(amount);
-
-    // Lock the citizen wallet first to serialize operations and guarantee accurate rolling limit
-    // checks
-    Wallet wallet = getOrCreateWalletEntityForUpdate(trimmedUserId);
     verifyWeeklyReloadLimit(trimmedUserId, amount);
 
     String paymentToken =
@@ -161,7 +167,7 @@ public class WalletService {
             ? request.paymentToken().trim()
             : DEFAULT_PAYMENT_TOKEN;
 
-    String paymentReference = "WRL-" + System.currentTimeMillis();
+    String paymentReference = generateReference("WRL-");
     PaymentAuthorizationRequest payRequest =
         new PaymentAuthorizationRequest(amount, DEFAULT_CURRENCY, paymentReference, paymentToken);
 
@@ -179,15 +185,10 @@ public class WalletService {
     Wallet savedWallet = walletRepository.save(wallet);
 
     // Record the audit transaction (SLE-18)
-    String txRef =
-        "WTX-"
-            + UUID.randomUUID()
-                .toString()
-                .replace("-", "")
-                .substring(0, 12)
-                .toUpperCase(Locale.ROOT);
+    String txRef = generateReference("WTX-");
     WalletTransaction tx =
         WalletTransaction.builder()
+            .uid(UUID.randomUUID())
             .wallet(savedWallet)
             .userId(trimmedUserId)
             .transactionReference(txRef)
@@ -275,13 +276,7 @@ public class WalletService {
     wallet.setBalance(newBalance);
     Wallet savedWallet = walletRepository.save(wallet);
 
-    String txRef =
-        "WTX-"
-            + UUID.randomUUID()
-                .toString()
-                .replace("-", "")
-                .substring(0, 12)
-                .toUpperCase(Locale.ROOT);
+    String txRef = generateReference("WTX-");
     String description =
         (request.description() != null && !request.description().isBlank())
             ? request.description().trim()
@@ -289,13 +284,14 @@ public class WalletService {
 
     WalletTransaction tx =
         WalletTransaction.builder()
+            .uid(UUID.randomUUID())
             .wallet(savedWallet)
             .userId(userId.trim())
             .transactionReference(txRef)
             .amount(amount)
             .type(WalletTransactionType.DEBIT)
             .status("SUCCESS")
-            .storeId(request.storeId())
+            .storeUid(request.storeUid())
             .storeName(request.storeName())
             .orderReference(request.orderReference())
             .description(description)
@@ -323,6 +319,19 @@ public class WalletService {
     return walletTransactionRepository.findByUserIdOrderByCreatedAtDesc(userId.trim()).stream()
         .map(WalletTransactionResponse::fromEntity)
         .toList();
+  }
+
+  /** Returns paginated ordered transaction history (newest to oldest) for the citizen (SLE-18). */
+  @Transactional(readOnly = true)
+  public PageResponse<WalletTransactionResponse> getTransactions(String userId, Pageable pageable) {
+    Page<WalletTransaction> page =
+        walletTransactionRepository.findByUserIdOrderByCreatedAtDesc(userId.trim(), pageable);
+    return PageResponse.from(page.map(WalletTransactionResponse::fromEntity));
+  }
+
+  private String generateReference(String prefix) {
+    return prefix
+        + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT);
   }
 
   private void validateReloadAmount(BigDecimal amount) {

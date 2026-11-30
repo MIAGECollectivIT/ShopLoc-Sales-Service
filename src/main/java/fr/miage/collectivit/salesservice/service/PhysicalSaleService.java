@@ -22,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
 @Service
@@ -34,6 +35,9 @@ public class PhysicalSaleService {
   private final LoyaltyRateClient loyaltyRateClient;
   private final TransactionEventPublisher transactionEventPublisher;
   private final PhysicalPaymentEventPublisher physicalPaymentEventPublisher;
+
+  @Autowired(required = false)
+  private TransactionTemplate transactionTemplate;
 
   public PhysicalSaleService(
       PhysicalSaleTransactionRepository physicalSaleTransactionRepository,
@@ -60,10 +64,9 @@ public class PhysicalSaleService {
     this.physicalPaymentEventPublisher = physicalPaymentEventPublisher;
   }
 
-  @Transactional
   @SuppressWarnings("PMD.LawOfDemeter")
   public PhysicalSaleResponse recordPhysicalSale(PhysicalSaleRequest request, String callerUserId) {
-    MerchantLoyaltyRateDto loyaltyRate = loyaltyRateClient.getStoreLoyaltyRate(request.storeId());
+    MerchantLoyaltyRateDto loyaltyRate = loyaltyRateClient.getStoreLoyaltyRate(request.storeUid());
 
     BigDecimal normalizedAmount = request.amount().setScale(2, RoundingMode.HALF_UP);
     BigDecimal pointsEarned = calculatePoints(normalizedAmount, loyaltyRate);
@@ -85,8 +88,9 @@ public class PhysicalSaleService {
 
     PhysicalSaleTransaction transaction =
         PhysicalSaleTransaction.builder()
+            .uid(UUID.randomUUID())
             .transactionReference(transactionReference)
-            .storeId(request.storeId())
+            .storeUid(request.storeUid())
             .merchantId(effectiveMerchantId)
             .clientCode(request.clientCode().trim().toUpperCase(Locale.ROOT))
             .customerId(hasText(request.customerId()) ? request.customerId().trim() : null)
@@ -99,14 +103,20 @@ public class PhysicalSaleService {
             .createdAt(Instant.now())
             .build();
 
-    PhysicalSaleTransaction saved = physicalSaleTransactionRepository.save(transaction);
-    publishKafkaEvents(saved);
+    PhysicalSaleTransaction saved =
+        transactionTemplate != null
+            ? transactionTemplate.execute(
+                status -> physicalSaleTransactionRepository.save(transaction))
+            : physicalSaleTransactionRepository.save(transaction);
+    if (saved != null) {
+      publishKafkaEvents(saved);
+    }
 
     if (log.isInfoEnabled()) {
       log.info(
-          "Physical in-store sale recorded: reference={}, storeId={}, clientCode={}, amount={} {}, pointsEarned={} ({})",
+          "Physical in-store sale recorded: reference={}, storeUid={}, clientCode={}, amount={} {}, pointsEarned={} ({})",
           saved.getTransactionReference(),
-          saved.getStoreId(),
+          saved.getStoreUid(),
           saved.getClientCode(),
           saved.getAmount(),
           saved.getCurrency(),
@@ -123,7 +133,7 @@ public class PhysicalSaleService {
       physicalPaymentEventPublisher.publishPhysicalPaymentCompleted(
           new PhysicalPaymentCompletedEvent(
               saved.getTransactionReference(),
-              saved.getStoreId(),
+              saved.getStoreUid(),
               saved.getClientCode(),
               saved.getCustomerId(),
               saved.getAmount(),
@@ -136,7 +146,7 @@ public class PhysicalSaleService {
       transactionEventPublisher.publishTransactionApproved(
           new TransactionApprovedKafkaEvent(
               saved.getCustomerId().trim(),
-              saved.getTransactionReference(),
+              saved.getUid().toString(),
               saved.getTransactionReference(),
               amountValue,
               saved.getCurrency(),

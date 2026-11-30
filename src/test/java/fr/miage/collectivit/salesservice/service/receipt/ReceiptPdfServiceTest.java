@@ -28,22 +28,24 @@ class ReceiptPdfServiceTest {
   @Test
   @DisplayName("Should successfully generate a valid PDF document with %PDF magic header")
   void shouldGenerateValidPdfDocument() {
+    UUID storeUid1 = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    UUID storeUid2 = UUID.fromString("11111111-1111-1111-1111-111111111112");
     OrderItemResponse item1 =
         new OrderItemResponse(
-            10L,
-            1L,
+            UUID.randomUUID(),
+            storeUid1,
             "Boulangerie Le Moulin",
-            101L,
+            UUID.randomUUID(),
             "Pain au Chocolat",
             new BigDecimal("1.20"),
             3,
             new BigDecimal("3.60"));
     OrderItemResponse item2 =
         new OrderItemResponse(
-            11L,
-            2L,
+            UUID.randomUUID(),
+            storeUid2,
             "Boucherie Centrale",
-            201L,
+            UUID.randomUUID(),
             "Steak Haché Bio",
             new BigDecimal("4.50"),
             2,
@@ -51,14 +53,13 @@ class ReceiptPdfServiceTest {
 
     OrderStoreSummaryResponse store1 =
         new OrderStoreSummaryResponse(
-            1L, "Boulangerie Le Moulin", new BigDecimal("3.60"), 3, List.of(item1));
+            storeUid1, "Boulangerie Le Moulin", new BigDecimal("3.60"), 3, List.of(item1));
     OrderStoreSummaryResponse store2 =
         new OrderStoreSummaryResponse(
-            2L, "Boucherie Centrale", new BigDecimal("9.00"), 2, List.of(item2));
+            storeUid2, "Boucherie Centrale", new BigDecimal("9.00"), 2, List.of(item2));
 
     OrderResponse order =
         new OrderResponse(
-            1L,
             UUID.randomUUID(),
             "CMD-CC-20261113-4412",
             "user-123",
@@ -96,7 +97,6 @@ class ReceiptPdfServiceTest {
   void shouldHandleOrdersWithMissingFields() {
     OrderResponse minimalOrder =
         new OrderResponse(
-            2L,
             UUID.randomUUID(),
             "CMD-CC-20261113-0001",
             "user-456",
@@ -114,5 +114,47 @@ class ReceiptPdfServiceTest {
     byte[] pdfBytes = receiptPdfService.generateReceiptPdf(minimalOrder);
     assertThat(pdfBytes).isNotNull();
     assertThat(new String(pdfBytes, 0, 8, StandardCharsets.US_ASCII)).startsWith("%PDF-");
+  }
+
+  @Test
+  @DisplayName("Should compute earned loyalty points using per-store rates from LoyaltyRateClient")
+  void shouldComputeEarnedPointsUsingPerStoreLoyaltyRates() {
+    UUID store1 = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    UUID store2 = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    var loyaltyRateClient =
+        org.mockito.Mockito.mock(fr.miage.collectivit.salesservice.client.LoyaltyRateClient.class);
+    org.mockito.Mockito.when(loyaltyRateClient.getStoreLoyaltyRate(store1))
+        .thenReturn(
+            new fr.miage.collectivit.salesservice.dto.MerchantLoyaltyRateDto(
+                store1, new BigDecimal("2.00"), new BigDecimal("1.0"), true));
+    org.mockito.Mockito.when(loyaltyRateClient.getStoreLoyaltyRate(store2))
+        .thenReturn(
+            fr.miage.collectivit.salesservice.dto.MerchantLoyaltyRateDto.defaultForStore(store2));
+
+    ReceiptPdfService customPdfService = new ReceiptPdfService(loyaltyRateClient);
+    OrderStoreSummaryResponse s1 =
+        new OrderStoreSummaryResponse(store1, "Store 1", new BigDecimal("20.00"), 1, List.of());
+    OrderStoreSummaryResponse s2 =
+        new OrderStoreSummaryResponse(store2, "Store 2", new BigDecimal("43.60"), 1, List.of());
+    OrderResponse order =
+        new OrderResponse(
+            UUID.randomUUID(),
+            "CMD-CC-20261125-POINTS",
+            "user-1",
+            "client@test.fr",
+            "CL95001",
+            new BigDecimal("63.60"),
+            "EUR",
+            "PAID",
+            Instant.now().plusSeconds(1800),
+            Instant.now(),
+            List.of(s1, s2),
+            List.of(),
+            null);
+
+    BigDecimal earned = customPdfService.computeEarnedPoints(order);
+    // Store 1: 20.00 * 1 / 2 = 10.0 pts; Store 2: 43.60 * 1 / 1 -> 43.5 pts (0.5 step floor) ->
+    // 53.5 pts
+    assertThat(earned).isEqualByComparingTo("53.5");
   }
 }

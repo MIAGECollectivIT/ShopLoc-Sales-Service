@@ -7,11 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
-import java.util.Base64;
 import java.util.Date;
 import java.util.UUID;
-import javax.crypto.SecretKey;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,20 +21,14 @@ import org.springframework.web.context.WebApplicationContext;
 @SpringBootTest
 class SalesSecurityIntegrationTest {
 
-  private static final String TEST_SECRET =
-      "dGhpc2lzYXZlcnlzZWNyZXRqd3R1c2Vyc3NlcnZpY2VrZXkxMjM0NTY=";
-
   @Autowired private WebApplicationContext webApplicationContext;
   @Autowired private JwtValidatorService jwtValidatorService;
 
   private MockMvc mockMvc;
-  private SecretKey signingKey;
 
   @BeforeEach
   void setUp() {
     mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
-    byte[] keyBytes = Base64.getDecoder().decode(TEST_SECRET);
-    signingKey = Keys.hmacShaKeyFor(keyBytes);
   }
 
   private String generateTestToken(String role, String email, String jti) {
@@ -52,7 +43,7 @@ class SalesSecurityIntegrationTest {
         .claim("email", email)
         .claim("role", role)
         .claim("clientCode", "CL99999")
-        .signWith(signingKey)
+        .signWith(TestJwtTokens.getPrivateKey(), Jwts.SIG.RS256)
         .compact();
   }
 
@@ -130,7 +121,7 @@ class SalesSecurityIntegrationTest {
             post("/v1/sales/physical")
                 .header("Authorization", "Bearer " + token)
                 .contentType("application/json")
-                .content("{\"storeId\":1,\"amount\":10.0}"))
+                .content("{\"storeUid\":\"11111111-1111-1111-1111-111111111111\",\"amount\":10.0}"))
         .andExpect(status().isForbidden());
   }
 
@@ -266,5 +257,33 @@ class SalesSecurityIntegrationTest {
                 .contentType("application/json")
                 .content("{\"amount\":10.00}"))
         .andExpect(status().isForbidden());
+  }
+
+  @Test
+  @DisplayName("GET /v1/sales/wallet?userId=not-a-uuid -> should return 400 Bad Request")
+  void shouldReturn400WhenWalletUserIdIsNotUuid() throws Exception {
+    String token = generateTestToken("ADMIN", "admin@shoploc.fr", UUID.randomUUID().toString());
+    mockMvc
+        .perform(
+            get("/v1/sales/wallet")
+                .param("userId", "not-a-uuid")
+                .header("Authorization", "Bearer " + token))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.status").value(400));
+  }
+
+  @Test
+  @DisplayName(
+      "GET /v1/sales/payments/users/123/transactions -> should return 400 Bad Request for non-UUID userId")
+  void shouldReturn400WhenPaymentUserIdIsNotUuid() throws Exception {
+    String token = generateTestToken("ADMIN", "admin@shoploc.fr", UUID.randomUUID().toString());
+    mockMvc
+        .perform(
+            get("/v1/sales/payments/users/123/transactions")
+                .param("from", "2026-01-01T00:00:00Z")
+                .param("to", "2026-12-31T23:59:59Z")
+                .header("Authorization", "Bearer " + token))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.status").value(400));
   }
 }
