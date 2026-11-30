@@ -109,15 +109,15 @@ public class OrderProcessingService {
             .toList();
     List<CreateOrderItemRequest> giftItems =
         request.items().stream().filter(i -> i.resolvedItemType() == OrderItemType.GIFT).toList();
+    if (!giftItems.isEmpty() && loyaltyHoldClient == null) {
+      throw new IllegalStateException(
+          "Loyalty service client is not configured to reserve gift items");
+    }
 
     List<ReservedItem> reservedItems = reserveStock(productItems);
     boolean holdCreated = false;
     try {
       if (!giftItems.isEmpty()) {
-        if (loyaltyHoldClient == null) {
-          throw new IllegalStateException(
-              "Loyalty service client is not configured to reserve gift items");
-        }
         holdCreated = reserveGiftHold(order, giftItems, customerId);
       }
       return transactionTemplate != null
