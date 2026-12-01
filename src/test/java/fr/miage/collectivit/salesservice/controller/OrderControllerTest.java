@@ -828,4 +828,42 @@ class OrderControllerTest {
                     "https://www.google.com/maps/dir/?api=1&origin=50.6,3.0&destination=50.63,3.06&travelmode=driving"))
         .andExpect(jsonPath("$.totalDistanceKm").value(1.2));
   }
+
+  @Test
+  @DisplayName(
+      "POST /v1/sales/orders/{ref}/itinerary should return 400 Bad Request when storeUids are all null")
+  void shouldReturn400ForOrderItineraryWhenStoreUidsMissing() throws Exception {
+    String ref = "ORD-2026-000262";
+    OrderStoreSummaryResponse summaryWithoutUid =
+        new OrderStoreSummaryResponse(null, "Store Legacy", new BigDecimal("10.00"), 1, List.of());
+
+    OrderResponse order =
+        new OrderResponse(
+            UUID.randomUUID(),
+            ref,
+            "user-10",
+            "client@test.fr",
+            "CLI-010",
+            new BigDecimal("10.00"),
+            "EUR",
+            "COMPLETED",
+            Instant.now().plusSeconds(1800),
+            Instant.now(),
+            List.of(summaryWithoutUid),
+            List.of(),
+            null);
+
+    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref)).thenReturn(order);
+
+    mockMvc
+        .perform(
+            post("/v1/sales/orders/" + ref + "/itinerary")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"originLatitude\": 50.6, \"originLongitude\": 3.0}")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.CLIENT.name())
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ID, "user-10"))
+        .andExpect(status().isBadRequest());
+
+    org.mockito.Mockito.verifyNoInteractions(storeClient);
+  }
 }
