@@ -48,6 +48,8 @@ class OfferEvaluationServiceTest {
             null,
             null,
             null,
+            null,
+            null,
             new BigDecimal("20.00"),
             null,
             "ALL",
@@ -63,6 +65,8 @@ class OfferEvaluationServiceTest {
             null,
             "PERCENTAGE_DISCOUNT",
             new BigDecimal("20.00"),
+            null,
+            null,
             null,
             null,
             null,
@@ -103,6 +107,8 @@ class OfferEvaluationServiceTest {
             null,
             "FIXED_DISCOUNT",
             new BigDecimal("5.00"),
+            null,
+            null,
             null,
             null,
             null,
@@ -153,6 +159,8 @@ class OfferEvaluationServiceTest {
             "Brioche",
             5,
             null,
+            null,
+            null,
             3,
             "ALL",
             true,
@@ -171,6 +179,8 @@ class OfferEvaluationServiceTest {
             "Macaron",
             0,
             null,
+            null,
+            null,
             2,
             "ALL",
             true,
@@ -187,6 +197,50 @@ class OfferEvaluationServiceTest {
     assertThat(result.freeProducts()).hasSize(1);
     assertThat(result.freeProducts().get(0).productUid()).isEqualTo(freeProductUid);
     assertThat(result.freeProducts().get(0).quantity()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Applies PERCENTAGE_DISCOUNT only on targetProductUid when specified")
+  void appliesPercentageOnlyOnTargetProduct() {
+    UUID storeUid = UUID.randomUUID();
+    UUID steakUid = UUID.randomUUID();
+    UUID entrecoteUid = UUID.randomUUID();
+
+    CreateOrderItemRequest steak =
+        new CreateOrderItemRequest(
+            storeUid, "Boucherie", steakUid, "Steak haché", new BigDecimal("10.00"), 2);
+    CreateOrderItemRequest entrecote =
+        new CreateOrderItemRequest(
+            storeUid, "Boucherie", entrecoteUid, "Entrecôte", new BigDecimal("20.00"), 1);
+
+    StoreOfferDto steakOffer =
+        new StoreOfferDto(
+            UUID.randomUUID(),
+            storeUid,
+            "-25% sur le steak haché",
+            null,
+            "PERCENTAGE_DISCOUNT",
+            new BigDecimal("25.00"),
+            null,
+            null,
+            null,
+            steakUid,
+            "Steak haché",
+            null,
+            null,
+            "ALL",
+            true,
+            null,
+            null);
+
+    when(storeClient.getActiveOffers(storeUid)).thenReturn(List.of(steakOffer));
+
+    OfferEvaluationResult result =
+        offerEvaluationService.evaluate(List.of(steak, entrecote), "user-1");
+
+    assertThat(result.originalTotal()).isEqualByComparingTo("40.00");
+    assertThat(result.totalDiscount()).isEqualByComparingTo("5.00");
+    assertThat(result.finalTotal()).isEqualByComparingTo("35.00");
   }
 }
 

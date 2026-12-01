@@ -15,6 +15,8 @@ public record StoreOfferDto(
     UUID freeProductUid,
     String freeProductName,
     Integer freeProductStock,
+    UUID targetProductUid,
+    String targetProductName,
     BigDecimal minCartAmount,
     Integer minItemsCount,
     String targetProfile,

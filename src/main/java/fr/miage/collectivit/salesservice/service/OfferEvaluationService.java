@@ -95,7 +95,7 @@ public class OfferEvaluationService {
           continue;
         }
 
-        BigDecimal candidateDiscount = computeMonetaryDiscount(offer, summary.subtotal());
+        BigDecimal candidateDiscount = computeMonetaryDiscount(offer, summary);
         if (candidateDiscount.compareTo(BigDecimal.ZERO) > 0
             && (bestDiscount == null || candidateDiscount.compareTo(bestDiscount.amount()) > 0)) {
           bestDiscount = new BestDiscount(offer, candidateDiscount);
@@ -132,12 +132,19 @@ public class OfferEvaluationService {
           item.storeUid(),
           (uid, existing) -> {
             if (existing == null) {
-              return new StoreCartSummary(item.storeName(), lineTotal, item.quantity());
+              Map<UUID, BigDecimal> productSubtotals = new LinkedHashMap<>();
+              productSubtotals.put(item.productUid(), lineTotal);
+              return new StoreCartSummary(
+                  item.storeName(), lineTotal, item.quantity(), productSubtotals);
             }
+            existing
+                .productSubtotals()
+                .merge(item.productUid(), lineTotal, BigDecimal::add);
             return new StoreCartSummary(
                 existing.storeName() != null ? existing.storeName() : item.storeName(),
                 existing.subtotal().add(lineTotal),
-                existing.totalQuantity() + item.quantity());
+                existing.totalQuantity() + item.quantity(),
+                existing.productSubtotals());
           });
     }
     return grouped;
@@ -163,14 +170,21 @@ public class OfferEvaluationService {
     return offer.minItemsCount() == null || summary.totalQuantity() >= offer.minItemsCount();
   }
 
-  private BigDecimal computeMonetaryDiscount(StoreOfferDto offer, BigDecimal storeSubtotal) {
+  private BigDecimal computeMonetaryDiscount(StoreOfferDto offer, StoreCartSummary summary) {
     if (offer.discountValue() == null || offer.discountValue().compareTo(BigDecimal.ZERO) <= 0) {
+      return BigDecimal.ZERO;
+    }
+    BigDecimal eligibleBase =
+        offer.targetProductUid() != null
+            ? summary.productSubtotals().getOrDefault(offer.targetProductUid(), BigDecimal.ZERO)
+            : summary.subtotal();
+    if (eligibleBase.compareTo(BigDecimal.ZERO) <= 0) {
       return BigDecimal.ZERO;
     }
     BigDecimal rawDiscount;
     if (TYPE_PERCENTAGE.equalsIgnoreCase(offer.offerType())) {
       rawDiscount =
-          storeSubtotal
+          eligibleBase
               .multiply(offer.discountValue())
               .divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP);
     } else if (TYPE_FIXED.equalsIgnoreCase(offer.offerType())) {
@@ -178,10 +192,14 @@ public class OfferEvaluationService {
     } else {
       return BigDecimal.ZERO;
     }
-    return rawDiscount.min(storeSubtotal).max(BigDecimal.ZERO);
+    return rawDiscount.min(eligibleBase).max(BigDecimal.ZERO);
   }
 
-  private record StoreCartSummary(String storeName, BigDecimal subtotal, int totalQuantity) {}
+  private record StoreCartSummary(
+      String storeName,
+      BigDecimal subtotal,
+      int totalQuantity,
+      Map<UUID, BigDecimal> productSubtotals) {}
 
   private record BestDiscount(StoreOfferDto offer, BigDecimal amount) {}
 }
