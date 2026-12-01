@@ -12,4 +12,3 @@ public record AppliedOfferDto(
     BigDecimal discountAmount,
     UUID freeProductUid,
     String freeProductName) {}
-

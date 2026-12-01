@@ -16,4 +16,3 @@ public record OfferEvaluationResult(
   public record FreeProductGrant(
       UUID storeUid, String storeName, UUID productUid, String productName, int quantity) {}
 }
-

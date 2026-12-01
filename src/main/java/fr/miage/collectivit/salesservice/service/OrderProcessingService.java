@@ -115,8 +115,7 @@ public class OrderProcessingService {
           productItems.stream()
               .map(i -> i.unitPrice().multiply(BigDecimal.valueOf(i.quantity())))
               .reduce(BigDecimal.ZERO, BigDecimal::add);
-      return new OfferEvaluationResult(
-          total, BigDecimal.ZERO, total, false, List.of(), List.of());
+      return new OfferEvaluationResult(total, BigDecimal.ZERO, total, false, List.of(), List.of());
     }
     return offerEvaluationService.evaluate(productItems, customerId);
   }

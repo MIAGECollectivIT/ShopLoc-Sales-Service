@@ -243,4 +243,3 @@ class OfferEvaluationServiceTest {
     assertThat(result.finalTotal()).isEqualByComparingTo("35.00");
   }
 }
-

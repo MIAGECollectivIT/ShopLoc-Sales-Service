@@ -23,4 +23,3 @@ public record StoreOfferDto(
     boolean active,
     Instant startsAt,
     Instant endsAt) {}
-

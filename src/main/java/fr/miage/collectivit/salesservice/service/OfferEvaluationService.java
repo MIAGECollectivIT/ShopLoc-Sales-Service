@@ -51,7 +51,8 @@ public class OfferEvaluationService {
     for (UUID storeUid : byStore.keySet()) {
       List<StoreOfferDto> storeOffers = storeClient.getActiveOffers(storeUid);
       offersByStore.put(storeUid, storeOffers);
-      if (storeOffers.stream().anyMatch(o -> PROFILE_VFP_ONLY.equalsIgnoreCase(o.targetProfile()))) {
+      if (storeOffers.stream()
+          .anyMatch(o -> PROFILE_VFP_ONLY.equalsIgnoreCase(o.targetProfile()))) {
         anyVfpOffer = true;
       }
     }
@@ -118,7 +119,10 @@ public class OfferEvaluationService {
 
     totalDiscount = totalDiscount.setScale(2, RoundingMode.HALF_UP);
     BigDecimal finalTotal =
-        originalTotal.subtract(totalDiscount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        originalTotal
+            .subtract(totalDiscount)
+            .max(BigDecimal.ZERO)
+            .setScale(2, RoundingMode.HALF_UP);
 
     return new OfferEvaluationResult(
         originalTotal, totalDiscount, finalTotal, isVfp, appliedOffers, freeProducts);
@@ -137,9 +141,7 @@ public class OfferEvaluationService {
               return new StoreCartSummary(
                   item.storeName(), lineTotal, item.quantity(), productSubtotals);
             }
-            existing
-                .productSubtotals()
-                .merge(item.productUid(), lineTotal, BigDecimal::add);
+            existing.productSubtotals().merge(item.productUid(), lineTotal, BigDecimal::add);
             return new StoreCartSummary(
                 existing.storeName() != null ? existing.storeName() : item.storeName(),
                 existing.subtotal().add(lineTotal),
@@ -184,9 +186,7 @@ public class OfferEvaluationService {
     BigDecimal rawDiscount;
     if (TYPE_PERCENTAGE.equalsIgnoreCase(offer.offerType())) {
       rawDiscount =
-          eligibleBase
-              .multiply(offer.discountValue())
-              .divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP);
+          eligibleBase.multiply(offer.discountValue()).divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP);
     } else if (TYPE_FIXED.equalsIgnoreCase(offer.offerType())) {
       rawDiscount = offer.discountValue().setScale(2, RoundingMode.HALF_UP);
     } else {
@@ -203,4 +203,3 @@ public class OfferEvaluationService {
 
   private record BestDiscount(StoreOfferDto offer, BigDecimal amount) {}
 }
-

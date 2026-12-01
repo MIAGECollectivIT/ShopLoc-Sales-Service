@@ -206,6 +206,7 @@ public class StoreClient {
       return List.of();
     }
   }
+
   private void handleBadRequest(
       UUID storeUid, UUID productUid, HttpClientErrorException.BadRequest ex) {
     if (log.isWarnEnabled()) {
