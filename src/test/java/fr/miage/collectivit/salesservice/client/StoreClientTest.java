@@ -1,11 +1,18 @@
 package fr.miage.collectivit.salesservice.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServiceUnavailable;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryRequest;
+import fr.miage.collectivit.salesservice.dto.itinerary.TransportMode;
+import fr.miage.collectivit.salesservice.exception.StoreServiceUnavailableException;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -86,6 +93,41 @@ class StoreClientTest {
     assertThat(price.get()).isEqualByComparingTo("4.50");
 
     storeClient.updateStock(storeUid, productUid, -2);
+    mockServer.verify();
+  }
+
+  @Test
+  @DisplayName("optimizeItinerary should throw IllegalArgumentException on HTTP 400")
+  void shouldThrowIllegalArgumentOnOptimizeItineraryBadRequest() {
+    mockServer
+        .expect(requestTo("http://localhost:8089/v1/stores/itinerary/optimize"))
+        .andExpect(method(HttpMethod.POST))
+        .andRespond(withBadRequest().body("{\"detail\":\"Invalid request content.\"}"));
+
+    OptimizeItineraryRequest req =
+        new OptimizeItineraryRequest(List.of(), null, null, null, TransportMode.DRIVING, null);
+
+    assertThatThrownBy(() -> storeClient.optimizeItinerary(req))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("invalide");
+    mockServer.verify();
+  }
+
+  @Test
+  @DisplayName("optimizeItinerary should throw StoreServiceUnavailableException on HTTP 503")
+  void shouldThrowUnavailableOnOptimizeItineraryServiceUnavailable() {
+    UUID storeUid = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    mockServer
+        .expect(requestTo("http://localhost:8089/v1/stores/itinerary/optimize"))
+        .andExpect(method(HttpMethod.POST))
+        .andRespond(withServiceUnavailable());
+
+    OptimizeItineraryRequest req =
+        new OptimizeItineraryRequest(
+            List.of(storeUid), null, null, null, TransportMode.DRIVING, null);
+
+    assertThatThrownBy(() -> storeClient.optimizeItinerary(req))
+        .isInstanceOf(StoreServiceUnavailableException.class);
     mockServer.verify();
   }
 }

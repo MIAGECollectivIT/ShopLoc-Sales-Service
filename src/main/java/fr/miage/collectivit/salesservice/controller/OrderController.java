@@ -229,6 +229,12 @@ public class OrderController {
             .distinct()
             .toList();
 
+    if (storeUids.isEmpty()) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST,
+          "Aucun identifiant de commerce valide (storeUid) n'est associé à cette commande.");
+    }
+
     var optRequest = buildOptimizeRequest(storeUids, request);
     var response = storeClient.optimizeItinerary(optRequest);
     return ResponseEntity.ok(response);
