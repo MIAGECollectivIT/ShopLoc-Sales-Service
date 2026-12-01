@@ -1,6 +1,7 @@
 package fr.miage.collectivit.salesservice.controller;
 
 import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
+import fr.miage.collectivit.salesservice.dto.OfferEvaluationResult;
 import fr.miage.collectivit.salesservice.dto.OrderResponse;
 import fr.miage.collectivit.salesservice.dto.PageResponse;
 import fr.miage.collectivit.salesservice.dto.UpdateOrderStatusRequest;
@@ -83,6 +84,18 @@ public class OrderController {
     OrderResponse response =
         orderProcessingService.createOrder(requestDto, userId, userEmail, clientCode);
     return ResponseEntity.status(HttpStatus.CREATED).body(response);
+  }
+
+  @PostMapping("/preview")
+  @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
+  @Operation(
+      summary = "Preview Click & Collect cart promotional offers",
+      description =
+          "Evaluates eligible merchant offers (discounts and free products) for the current cart without creating an order or reserving stock.")
+  public ResponseEntity<OfferEvaluationResult> previewOrder(
+      @Valid @RequestBody CreateOrderRequest requestDto, HttpServletRequest request) {
+    String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
+    return ResponseEntity.ok(orderProcessingService.previewOrder(requestDto, userId));
   }
 
   @GetMapping("/customers/{userId}/stores/{storeUid}/has-purchase")

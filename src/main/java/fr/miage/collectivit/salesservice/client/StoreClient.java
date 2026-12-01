@@ -1,10 +1,12 @@
 package fr.miage.collectivit.salesservice.client;
 
+import fr.miage.collectivit.salesservice.dto.StoreOfferDto;
 import fr.miage.collectivit.salesservice.exception.InsufficientStockException;
 import fr.miage.collectivit.salesservice.exception.StoreServiceUnavailableException;
 import fr.miage.collectivit.salesservice.security.ServiceTokenProvider;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -186,6 +188,23 @@ public class StoreClient {
 
     applyServiceAuth(requestBuilder);
     requestBuilder.retrieve().toBodilessEntity();
+  }
+
+  public List<StoreOfferDto> getActiveOffers(UUID storeUid) {
+    try {
+      var requestBuilder = restClient.get().uri("/v1/stores/{storeUid}/offers", storeUid);
+      applyServiceAuth(requestBuilder);
+      StoreOfferDto[] offers = requestBuilder.retrieve().body(StoreOfferDto[].class);
+      return offers != null ? Arrays.asList(offers) : List.of();
+    } catch (RestClientException ex) {
+      if (log.isWarnEnabled()) {
+        log.warn(
+            "Unable to fetch active offers for store {} from Store Service: {}",
+            storeUid,
+            ex.getMessage());
+      }
+      return List.of();
+    }
   }
 
   private void handleBadRequest(

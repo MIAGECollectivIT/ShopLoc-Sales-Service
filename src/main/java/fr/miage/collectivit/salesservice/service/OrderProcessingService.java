@@ -1,9 +1,15 @@
 package fr.miage.collectivit.salesservice.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.miage.collectivit.salesservice.client.LoyaltyHoldClient;
 import fr.miage.collectivit.salesservice.client.StoreClient;
+import fr.miage.collectivit.salesservice.dto.AppliedOfferDto;
 import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
 import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
+import fr.miage.collectivit.salesservice.dto.OfferEvaluationResult;
+import fr.miage.collectivit.salesservice.dto.OfferEvaluationResult.FreeProductGrant;
 import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
 import fr.miage.collectivit.salesservice.dto.OrderResponse;
 import fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse;
@@ -67,6 +73,7 @@ import org.springframework.transaction.support.TransactionTemplate;
   "PMD.TooManyMethods",
   "PMD.CyclomaticComplexity",
   "PMD.CognitiveComplexity",
+  "PMD.NPathComplexity",
   "PMD.AvoidCatchingGenericException"
 })
 public class OrderProcessingService {
@@ -84,7 +91,35 @@ public class OrderProcessingService {
   private TransactionTemplate transactionTemplate;
 
   @Autowired(required = false)
+  private OfferEvaluationService offerEvaluationService;
+
+  @Autowired(required = false)
   private LoyaltyHoldClient loyaltyHoldClient;
+
+  private static final ObjectMapper OFFER_MAPPER = new ObjectMapper();
+
+  public OfferEvaluationResult previewOrder(CreateOrderRequest request, String customerId) {
+    if (request == null || request.items() == null || request.items().isEmpty()) {
+      return new OfferEvaluationResult(
+          BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, List.of(), List.of());
+    }
+    List<CreateOrderItemRequest> productItems =
+        request.items().stream()
+            .filter(i -> i.resolvedItemType() == OrderItemType.PRODUCT)
+            .toList();
+    if (productItems.isEmpty()) {
+      return new OfferEvaluationResult(
+          BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, List.of(), List.of());
+    }
+    if (offerEvaluationService == null) {
+      BigDecimal total =
+          productItems.stream()
+              .map(i -> i.unitPrice().multiply(BigDecimal.valueOf(i.quantity())))
+              .reduce(BigDecimal.ZERO, BigDecimal::add);
+      return new OfferEvaluationResult(total, BigDecimal.ZERO, total, false, List.of(), List.of());
+    }
+    return offerEvaluationService.evaluate(productItems, customerId);
+  }
 
   public OrderResponse createOrder(
       CreateOrderRequest request, String customerId, String customerEmail) {
@@ -101,7 +136,6 @@ public class OrderProcessingService {
     }
 
     validateItemPrices(request.items());
-    Order order = buildOrderEntity(request, customerId, customerEmail, authenticatedClientCode);
 
     List<CreateOrderItemRequest> productItems =
         request.items().stream()
@@ -114,7 +148,47 @@ public class OrderProcessingService {
           "Loyalty service client is not configured to reserve gift items");
     }
 
+    OfferEvaluationResult offerEvaluation =
+        offerEvaluationService != null && !productItems.isEmpty()
+            ? offerEvaluationService.evaluate(productItems, customerId)
+            : null;
     List<ReservedItem> reservedItems = reserveStock(productItems);
+    List<FreeProductGrant> confirmedFreeProducts = new ArrayList<>();
+    List<AppliedOfferDto> confirmedAppliedOffers =
+        offerEvaluation != null ? new ArrayList<>(offerEvaluation.appliedOffers()) : List.of();
+    if (offerEvaluation != null && !offerEvaluation.freeProducts().isEmpty()) {
+      for (FreeProductGrant grant : offerEvaluation.freeProducts()) {
+        try {
+          storeClient.updateStock(grant.storeUid(), grant.productUid(), -grant.quantity());
+          reservedItems.add(
+              new ReservedItem(grant.storeUid(), grant.productUid(), grant.quantity()));
+          confirmedFreeProducts.add(grant);
+        } catch (RuntimeException ex) {
+          if (log.isWarnEnabled()) {
+            log.warn(
+                "Could not reserve free product {} for store {}: {}",
+                grant.productUid(),
+                grant.storeUid(),
+                ex.getMessage());
+          }
+          confirmedAppliedOffers.removeIf(
+              o ->
+                  grant.productUid().equals(o.freeProductUid())
+                      && grant.storeUid().equals(o.storeUid()));
+        }
+      }
+    }
+
+    Order order =
+        buildOrderEntity(
+            request,
+            customerId,
+            customerEmail,
+            authenticatedClientCode,
+            offerEvaluation,
+            confirmedFreeProducts,
+            confirmedAppliedOffers);
+
     boolean holdCreated = false;
     try {
       if (!giftItems.isEmpty()) {
@@ -199,7 +273,10 @@ public class OrderProcessingService {
       CreateOrderRequest request,
       String customerId,
       String customerEmail,
-      String authenticatedClientCode) {
+      String authenticatedClientCode,
+      OfferEvaluationResult offerEvaluation,
+      List<FreeProductGrant> confirmedFreeProducts,
+      List<AppliedOfferDto> confirmedAppliedOffers) {
     String effectiveEmail =
         (customerEmail != null && !customerEmail.isBlank())
             ? customerEmail
@@ -245,7 +322,30 @@ public class OrderProcessingService {
               .pointsCost(0)
               .build());
     }
-    order.setTotalAmount(totalOrderAmount);
+    for (FreeProductGrant freeGrant : confirmedFreeProducts) {
+      order.addItem(
+          OrderItem.builder()
+              .uid(UUID.randomUUID())
+              .order(order)
+              .storeUid(freeGrant.storeUid())
+              .storeName(freeGrant.storeName())
+              .productUid(freeGrant.productUid())
+              .productName(freeGrant.productName() + " (Offert)")
+              .unitPrice(BigDecimal.ZERO)
+              .quantity(freeGrant.quantity())
+              .totalPrice(BigDecimal.ZERO)
+              .itemType(OrderItemType.PRODUCT)
+              .pointsCost(0)
+              .build());
+    }
+
+    BigDecimal discountAmount =
+        offerEvaluation != null && offerEvaluation.totalDiscount() != null
+            ? offerEvaluation.totalDiscount()
+            : BigDecimal.ZERO;
+    order.setDiscountAmount(discountAmount);
+    order.setTotalAmount(totalOrderAmount.subtract(discountAmount).max(BigDecimal.ZERO));
+    order.setAppliedOffersJson(serializeAppliedOffers(confirmedAppliedOffers));
     order.setTotalPointsCost(0);
     return order;
   }
@@ -534,7 +634,37 @@ public class OrderProcessingService {
         itemResponses,
         order.getReceiptSentAt(),
         order.getUpdatedAt(),
-        order.getTotalPointsCost() != null ? order.getTotalPointsCost() : 0);
+        order.getTotalPointsCost() != null ? order.getTotalPointsCost() : 0,
+        order.getDiscountAmount() != null ? order.getDiscountAmount() : BigDecimal.ZERO,
+        deserializeAppliedOffers(order.getAppliedOffersJson()));
+  }
+
+  private String serializeAppliedOffers(List<AppliedOfferDto> offers) {
+    if (offers == null || offers.isEmpty()) {
+      return null;
+    }
+    try {
+      return OFFER_MAPPER.writeValueAsString(offers);
+    } catch (JsonProcessingException ex) {
+      if (log.isWarnEnabled()) {
+        log.warn("Could not serialize applied offers: {}", ex.getMessage());
+      }
+      return null;
+    }
+  }
+
+  private List<AppliedOfferDto> deserializeAppliedOffers(String json) {
+    if (json == null || json.isBlank()) {
+      return List.of();
+    }
+    try {
+      return OFFER_MAPPER.readValue(json, new TypeReference<List<AppliedOfferDto>>() {});
+    } catch (JsonProcessingException ex) {
+      if (log.isWarnEnabled()) {
+        log.warn("Could not deserialize applied offers: {}", ex.getMessage());
+      }
+      return List.of();
+    }
   }
 
   private List<ReservedItem> reserveStock(List<CreateOrderItemRequest> items) {

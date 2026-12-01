@@ -4,6 +4,7 @@ import fr.miage.collectivit.salesservice.dto.MerchantLoyaltyRateDto;
 import fr.miage.collectivit.salesservice.security.ServiceTokenProvider;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.Map;
 import java.util.UUID;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
@@ -93,5 +94,36 @@ public class LoyaltyRateClient {
       }
     }
     return MerchantLoyaltyRateDto.defaultForStore(storeUid);
+  }
+
+  public boolean isUserVfp(String userId) {
+    if (userId == null || userId.isBlank()) {
+      return false;
+    }
+    try {
+      Map<?, ?> response = fetchVfpStatus(userId.trim());
+      return response != null && Boolean.TRUE.equals(response.get("isVfp"));
+    } catch (RestClientException ex) {
+      if (log.isWarnEnabled()) {
+        log.warn(
+            "Unable to query VFP status for user {} from Loyalty Service: {}. Assuming non-VFP.",
+            userId,
+            ex.getMessage());
+      }
+      return false;
+    }
+  }
+
+  private Map<?, ?> fetchVfpStatus(String userId) {
+    var requestBuilder = restClient.get().uri("/v1/loyalty/users/{userId}/vfp-status", userId);
+    String token =
+        serviceTokenProvider != null ? serviceTokenProvider.generateServiceToken() : null;
+    if (token != null && !token.isBlank()) {
+      requestBuilder.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+    }
+    return requestBuilder
+        .retrieve()
+        .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {})
+        .body(Map.class);
   }
 }

@@ -31,7 +31,47 @@ public record OrderResponse(
     @Schema(description = "Receipt email transmission timestamp if sent") Instant receiptSentAt,
     @Schema(description = "Order last update timestamp") Instant updatedAt,
     @Schema(description = "Total loyalty points pending debit for gift items", example = "150")
-        Integer totalPointsCost) {
+        Integer totalPointsCost,
+    @Schema(description = "Total promotional discount applied in euros", example = "5.00")
+        BigDecimal discountAmount,
+    @Schema(description = "Promotional store offers applied to this order")
+        List<AppliedOfferDto> appliedOffers) {
+
+  public OrderResponse(
+      UUID uid,
+      String orderReference,
+      String customerId,
+      String customerEmail,
+      String clientCode,
+      BigDecimal totalAmount,
+      String currency,
+      String status,
+      Instant expiresAt,
+      Instant createdAt,
+      List<OrderStoreSummaryResponse> storeSummaries,
+      List<OrderItemResponse> items,
+      Instant receiptSentAt,
+      Instant updatedAt,
+      Integer totalPointsCost) {
+    this(
+        uid,
+        orderReference,
+        customerId,
+        customerEmail,
+        clientCode,
+        totalAmount,
+        currency,
+        status,
+        expiresAt,
+        createdAt,
+        storeSummaries,
+        items,
+        receiptSentAt,
+        updatedAt,
+        totalPointsCost,
+        BigDecimal.ZERO,
+        List.of());
+  }
 
   public OrderResponse(
       UUID uid,
@@ -63,7 +103,9 @@ public record OrderResponse(
         items,
         receiptSentAt,
         updatedAt,
-        0);
+        0,
+        BigDecimal.ZERO,
+        List.of());
   }
 
   public OrderResponse(
