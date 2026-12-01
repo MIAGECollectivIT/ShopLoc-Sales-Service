@@ -21,7 +21,7 @@ import org.springframework.stereotype.Service;
 /** Evaluates and applies merchant promotional offers to Click & Collect carts/orders (SLE-61). */
 @Service
 @RequiredArgsConstructor
-@SuppressWarnings("PMD.LawOfDemeter")
+@SuppressWarnings({"PMD.LawOfDemeter", "PMD.TooManyMethods"})
 public class OfferEvaluationService {
 
   private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
@@ -35,89 +35,27 @@ public class OfferEvaluationService {
 
   public OfferEvaluationResult evaluate(List<CreateOrderItemRequest> items, String customerId) {
     if (items == null || items.isEmpty()) {
-      return new OfferEvaluationResult(
-          BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, List.of(), List.of());
+      return emptyResult();
     }
 
     Map<UUID, StoreCartSummary> byStore = groupByStore(items);
-    BigDecimal originalTotal =
-        byStore.values().stream()
-            .map(StoreCartSummary::subtotal)
-            .reduce(BigDecimal.ZERO, BigDecimal::add)
-            .setScale(2, RoundingMode.HALF_UP);
-
-    Map<UUID, List<StoreOfferDto>> offersByStore = new LinkedHashMap<>();
-    boolean anyVfpOffer = false;
-    for (UUID storeUid : byStore.keySet()) {
-      List<StoreOfferDto> storeOffers = storeClient.getActiveOffers(storeUid);
-      offersByStore.put(storeUid, storeOffers);
-      if (storeOffers.stream()
-          .anyMatch(o -> PROFILE_VFP_ONLY.equalsIgnoreCase(o.targetProfile()))) {
-        anyVfpOffer = true;
-      }
-    }
-
-    boolean isVfp = anyVfpOffer && loyaltyRateClient.isUserVfp(customerId);
+    BigDecimal originalTotal = computeOriginalTotal(byStore);
+    Map<UUID, List<StoreOfferDto>> offersByStore = fetchOffersByStore(byStore);
+    boolean isVfp = hasAnyVfpOffer(offersByStore) && loyaltyRateClient.isUserVfp(customerId);
     Instant now = Instant.now();
 
-    BigDecimal totalDiscount = BigDecimal.ZERO;
-    List<AppliedOfferDto> appliedOffers = new ArrayList<>();
-    List<FreeProductGrant> freeProducts = new ArrayList<>();
-
+    EvaluationAccumulator acc = new EvaluationAccumulator();
     for (Map.Entry<UUID, StoreCartSummary> entry : byStore.entrySet()) {
-      UUID storeUid = entry.getKey();
-      StoreCartSummary summary = entry.getValue();
-      List<StoreOfferDto> storeOffers = offersByStore.getOrDefault(storeUid, List.of());
-
-      BestDiscount bestDiscount = null;
-      for (StoreOfferDto offer : storeOffers) {
-        if (!isEligible(offer, summary, isVfp, now)) {
-          continue;
-        }
-        if (TYPE_FREE_PRODUCT.equalsIgnoreCase(offer.offerType())) {
-          if (offer.freeProductUid() != null
-              && offer.freeProductStock() != null
-              && offer.freeProductStock() >= 1) {
-            String productName =
-                offer.freeProductName() != null ? offer.freeProductName() : "Article offert";
-            appliedOffers.add(
-                new AppliedOfferDto(
-                    offer.uid(),
-                    storeUid,
-                    offer.title(),
-                    TYPE_FREE_PRODUCT,
-                    BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
-                    offer.freeProductUid(),
-                    productName));
-            freeProducts.add(
-                new FreeProductGrant(
-                    storeUid, summary.storeName(), offer.freeProductUid(), productName, 1));
-          }
-          continue;
-        }
-
-        BigDecimal candidateDiscount = computeMonetaryDiscount(offer, summary);
-        if (candidateDiscount.compareTo(BigDecimal.ZERO) > 0
-            && (bestDiscount == null || candidateDiscount.compareTo(bestDiscount.amount()) > 0)) {
-          bestDiscount = new BestDiscount(offer, candidateDiscount);
-        }
-      }
-
-      if (bestDiscount != null) {
-        totalDiscount = totalDiscount.add(bestDiscount.amount());
-        appliedOffers.add(
-            new AppliedOfferDto(
-                bestDiscount.offer().uid(),
-                storeUid,
-                bestDiscount.offer().title(),
-                bestDiscount.offer().offerType(),
-                bestDiscount.amount(),
-                null,
-                null));
-      }
+      evaluateStoreOffers(
+          entry.getKey(),
+          entry.getValue(),
+          offersByStore.getOrDefault(entry.getKey(), List.of()),
+          isVfp,
+          now,
+          acc);
     }
 
-    totalDiscount = totalDiscount.setScale(2, RoundingMode.HALF_UP);
+    BigDecimal totalDiscount = acc.getTotalDiscount().setScale(2, RoundingMode.HALF_UP);
     BigDecimal finalTotal =
         originalTotal
             .subtract(totalDiscount)
@@ -125,7 +63,86 @@ public class OfferEvaluationService {
             .setScale(2, RoundingMode.HALF_UP);
 
     return new OfferEvaluationResult(
-        originalTotal, totalDiscount, finalTotal, isVfp, appliedOffers, freeProducts);
+        originalTotal,
+        totalDiscount,
+        finalTotal,
+        isVfp,
+        acc.getAppliedOffers(),
+        acc.getFreeProducts());
+  }
+
+  private OfferEvaluationResult emptyResult() {
+    return new OfferEvaluationResult(
+        BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, List.of(), List.of());
+  }
+
+  private BigDecimal computeOriginalTotal(Map<UUID, StoreCartSummary> byStore) {
+    return byStore.values().stream()
+        .map(StoreCartSummary::subtotal)
+        .reduce(BigDecimal.ZERO, BigDecimal::add)
+        .setScale(2, RoundingMode.HALF_UP);
+  }
+
+  private Map<UUID, List<StoreOfferDto>> fetchOffersByStore(Map<UUID, StoreCartSummary> byStore) {
+    Map<UUID, List<StoreOfferDto>> offersByStore = new LinkedHashMap<>();
+    for (UUID storeUid : byStore.keySet()) {
+      offersByStore.put(storeUid, storeClient.getActiveOffers(storeUid));
+    }
+    return offersByStore;
+  }
+
+  private boolean hasAnyVfpOffer(Map<UUID, List<StoreOfferDto>> offersByStore) {
+    return offersByStore.values().stream()
+        .flatMap(List::stream)
+        .anyMatch(o -> PROFILE_VFP_ONLY.equalsIgnoreCase(o.targetProfile()));
+  }
+
+  private void evaluateStoreOffers(
+      UUID storeUid,
+      StoreCartSummary summary,
+      List<StoreOfferDto> storeOffers,
+      boolean isVfp,
+      Instant now,
+      EvaluationAccumulator acc) {
+    BestDiscount bestDiscount = null;
+    for (StoreOfferDto offer : storeOffers) {
+      if (!isEligible(offer, summary, isVfp, now)) {
+        continue;
+      }
+      if (TYPE_FREE_PRODUCT.equalsIgnoreCase(offer.offerType())) {
+        tryApplyFreeProduct(storeUid, summary, offer, acc);
+        continue;
+      }
+      bestDiscount = pickBetterDiscount(offer, summary, bestDiscount);
+    }
+
+    if (bestDiscount != null) {
+      acc.addMonetaryDiscount(storeUid, bestDiscount.offer(), bestDiscount.amount());
+    }
+  }
+
+  private void tryApplyFreeProduct(
+      UUID storeUid, StoreCartSummary summary, StoreOfferDto offer, EvaluationAccumulator acc) {
+    if (offer.freeProductUid() == null
+        || offer.freeProductStock() == null
+        || offer.freeProductStock() < 1) {
+      return;
+    }
+    String productName =
+        offer.freeProductName() != null ? offer.freeProductName() : "Article offert";
+    acc.addFreeProduct(storeUid, summary.storeName(), offer, productName);
+  }
+
+  private BestDiscount pickBetterDiscount(
+      StoreOfferDto offer, StoreCartSummary summary, BestDiscount currentBest) {
+    BigDecimal candidateDiscount = computeMonetaryDiscount(offer, summary);
+    if (candidateDiscount.compareTo(BigDecimal.ZERO) <= 0) {
+      return currentBest;
+    }
+    if (currentBest == null || candidateDiscount.compareTo(currentBest.amount()) > 0) {
+      return new BestDiscount(offer, candidateDiscount);
+    }
+    return currentBest;
   }
 
   private Map<UUID, StoreCartSummary> groupByStore(List<CreateOrderItemRequest> items) {
@@ -133,43 +150,51 @@ public class OfferEvaluationService {
     for (CreateOrderItemRequest item : items) {
       BigDecimal lineTotal = item.unitPrice().multiply(BigDecimal.valueOf(item.quantity()));
       grouped.compute(
-          item.storeUid(),
-          (uid, existing) -> {
-            if (existing == null) {
-              Map<UUID, BigDecimal> productSubtotals = new LinkedHashMap<>();
-              productSubtotals.put(item.productUid(), lineTotal);
-              return new StoreCartSummary(
-                  item.storeName(), lineTotal, item.quantity(), productSubtotals);
-            }
-            existing.productSubtotals().merge(item.productUid(), lineTotal, BigDecimal::add);
-            return new StoreCartSummary(
-                existing.storeName() != null ? existing.storeName() : item.storeName(),
-                existing.subtotal().add(lineTotal),
-                existing.totalQuantity() + item.quantity(),
-                existing.productSubtotals());
-          });
+          item.storeUid(), (uid, existing) -> mergeStoreCartSummary(existing, item, lineTotal));
     }
     return grouped;
   }
 
+  private StoreCartSummary mergeStoreCartSummary(
+      StoreCartSummary existing, CreateOrderItemRequest item, BigDecimal lineTotal) {
+    if (existing == null) {
+      Map<UUID, BigDecimal> productSubtotals = new LinkedHashMap<>();
+      productSubtotals.put(item.productUid(), lineTotal);
+      return new StoreCartSummary(item.storeName(), lineTotal, item.quantity(), productSubtotals);
+    }
+    existing.productSubtotals().merge(item.productUid(), lineTotal, BigDecimal::add);
+    return new StoreCartSummary(
+        existing.storeName() != null ? existing.storeName() : item.storeName(),
+        existing.subtotal().add(lineTotal),
+        existing.totalQuantity() + item.quantity(),
+        existing.productSubtotals());
+  }
+
   private boolean isEligible(
       StoreOfferDto offer, StoreCartSummary summary, boolean isVfp, Instant now) {
-    if (offer == null || !offer.active()) {
-      return false;
-    }
-    if (offer.startsAt() != null && now.isBefore(offer.startsAt())) {
-      return false;
-    }
-    if (offer.endsAt() != null && now.isAfter(offer.endsAt())) {
-      return false;
-    }
-    if (PROFILE_VFP_ONLY.equalsIgnoreCase(offer.targetProfile()) && !isVfp) {
-      return false;
-    }
-    if (offer.minCartAmount() != null && summary.subtotal().compareTo(offer.minCartAmount()) < 0) {
-      return false;
-    }
-    return offer.minItemsCount() == null || summary.totalQuantity() >= offer.minItemsCount();
+    return offer != null
+        && offer.active()
+        && isWithinSchedule(offer, now)
+        && matchesProfile(offer, isVfp)
+        && meetsThresholds(offer, summary);
+  }
+
+  private boolean isWithinSchedule(StoreOfferDto offer, Instant now) {
+    boolean afterStart = offer.startsAt() == null || !now.isBefore(offer.startsAt());
+    boolean beforeEnd = offer.endsAt() == null || !now.isAfter(offer.endsAt());
+    return afterStart && beforeEnd;
+  }
+
+  private boolean matchesProfile(StoreOfferDto offer, boolean isVfp) {
+    return !PROFILE_VFP_ONLY.equalsIgnoreCase(offer.targetProfile()) || isVfp;
+  }
+
+  private boolean meetsThresholds(StoreOfferDto offer, StoreCartSummary summary) {
+    boolean meetsAmount =
+        offer.minCartAmount() == null || summary.subtotal().compareTo(offer.minCartAmount()) >= 0;
+    boolean meetsCount =
+        offer.minItemsCount() == null || summary.totalQuantity() >= offer.minItemsCount();
+    return meetsAmount && meetsCount;
   }
 
   private BigDecimal computeMonetaryDiscount(StoreOfferDto offer, StoreCartSummary summary) {
@@ -202,4 +227,43 @@ public class OfferEvaluationService {
       Map<UUID, BigDecimal> productSubtotals) {}
 
   private record BestDiscount(StoreOfferDto offer, BigDecimal amount) {}
+
+  private static final class EvaluationAccumulator {
+    private BigDecimal totalDiscount = BigDecimal.ZERO;
+    private final List<AppliedOfferDto> appliedOffers = new ArrayList<>();
+    private final List<FreeProductGrant> freeProducts = new ArrayList<>();
+
+    void addMonetaryDiscount(UUID storeUid, StoreOfferDto offer, BigDecimal amount) {
+      totalDiscount = totalDiscount.add(amount);
+      appliedOffers.add(
+          new AppliedOfferDto(
+              offer.uid(), storeUid, offer.title(), offer.offerType(), amount, null, null));
+    }
+
+    void addFreeProduct(UUID storeUid, String storeName, StoreOfferDto offer, String productName) {
+      appliedOffers.add(
+          new AppliedOfferDto(
+              offer.uid(),
+              storeUid,
+              offer.title(),
+              TYPE_FREE_PRODUCT,
+              BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+              offer.freeProductUid(),
+              productName));
+      freeProducts.add(
+          new FreeProductGrant(storeUid, storeName, offer.freeProductUid(), productName, 1));
+    }
+
+    BigDecimal getTotalDiscount() {
+      return totalDiscount;
+    }
+
+    List<AppliedOfferDto> getAppliedOffers() {
+      return appliedOffers;
+    }
+
+    List<FreeProductGrant> getFreeProducts() {
+      return freeProducts;
+    }
+  }
 }

@@ -100,22 +100,9 @@ public class LoyaltyRateClient {
     if (userId == null || userId.isBlank()) {
       return false;
     }
-    String token =
-        serviceTokenProvider != null ? serviceTokenProvider.generateServiceToken() : null;
     try {
-      var requestBuilder =
-          restClient.get().uri("/v1/loyalty/users/{userId}/vfp-status", userId.trim());
-      if (token != null && !token.isBlank()) {
-        requestBuilder.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
-      }
-      Map<?, ?> response =
-          requestBuilder
-              .retrieve()
-              .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {})
-              .body(Map.class);
-      if (response != null && response.get("isVfp") instanceof Boolean isVfp) {
-        return isVfp;
-      }
+      Map<?, ?> response = fetchVfpStatus(userId.trim());
+      return response != null && Boolean.TRUE.equals(response.get("isVfp"));
     } catch (RestClientException ex) {
       if (log.isWarnEnabled()) {
         log.warn(
@@ -123,7 +110,20 @@ public class LoyaltyRateClient {
             userId,
             ex.getMessage());
       }
+      return false;
     }
-    return false;
+  }
+
+  private Map<?, ?> fetchVfpStatus(String userId) {
+    var requestBuilder = restClient.get().uri("/v1/loyalty/users/{userId}/vfp-status", userId);
+    String token =
+        serviceTokenProvider != null ? serviceTokenProvider.generateServiceToken() : null;
+    if (token != null && !token.isBlank()) {
+      requestBuilder.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+    }
+    return requestBuilder
+        .retrieve()
+        .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {})
+        .body(Map.class);
   }
 }

@@ -73,6 +73,7 @@ import org.springframework.transaction.support.TransactionTemplate;
   "PMD.TooManyMethods",
   "PMD.CyclomaticComplexity",
   "PMD.CognitiveComplexity",
+  "PMD.NPathComplexity",
   "PMD.AvoidCatchingGenericException"
 })
 public class OrderProcessingService {
@@ -645,7 +646,9 @@ public class OrderProcessingService {
     try {
       return OFFER_MAPPER.writeValueAsString(offers);
     } catch (JsonProcessingException ex) {
-      log.warn("Could not serialize applied offers: {}", ex.getMessage());
+      if (log.isWarnEnabled()) {
+        log.warn("Could not serialize applied offers: {}", ex.getMessage());
+      }
       return null;
     }
   }
@@ -657,7 +660,9 @@ public class OrderProcessingService {
     try {
       return OFFER_MAPPER.readValue(json, new TypeReference<List<AppliedOfferDto>>() {});
     } catch (JsonProcessingException ex) {
-      log.warn("Could not deserialize applied offers: {}", ex.getMessage());
+      if (log.isWarnEnabled()) {
+        log.warn("Could not deserialize applied offers: {}", ex.getMessage());
+      }
       return List.of();
     }
   }
