@@ -3,6 +3,7 @@ package fr.miage.collectivit.salesservice.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import fr.miage.collectivit.salesservice.client.LoyaltyHoldClient;
 import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.dto.AppliedOfferDto;
 import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
@@ -13,6 +14,7 @@ import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
 import fr.miage.collectivit.salesservice.dto.OrderResponse;
 import fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse;
 import fr.miage.collectivit.salesservice.dto.PageResponse;
+import fr.miage.collectivit.salesservice.dto.event.OrderGiftItemBreakdown;
 import fr.miage.collectivit.salesservice.dto.event.OrderPaidKafkaEvent;
 import fr.miage.collectivit.salesservice.dto.event.StoreOrderBreakdown;
 import fr.miage.collectivit.salesservice.exception.ForbiddenException;
@@ -20,6 +22,7 @@ import fr.miage.collectivit.salesservice.exception.OrderNotFoundException;
 import fr.miage.collectivit.salesservice.exception.StoreServiceUnavailableException;
 import fr.miage.collectivit.salesservice.model.Order;
 import fr.miage.collectivit.salesservice.model.OrderItem;
+import fr.miage.collectivit.salesservice.model.OrderItemType;
 import fr.miage.collectivit.salesservice.model.OrderStatus;
 import fr.miage.collectivit.salesservice.model.WalletTransactionType;
 import fr.miage.collectivit.salesservice.repository.OrderRepository;
@@ -28,7 +31,6 @@ import fr.miage.collectivit.salesservice.repository.WalletTransactionRepository;
 import fr.miage.collectivit.salesservice.security.UserRole;
 import fr.miage.collectivit.salesservice.service.receipt.OrderPaidEvent;
 import java.math.BigDecimal;
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -70,13 +72,13 @@ import org.springframework.transaction.support.TransactionTemplate;
   "PMD.GodClass",
   "PMD.TooManyMethods",
   "PMD.CyclomaticComplexity",
+  "PMD.CognitiveComplexity",
   "PMD.AvoidCatchingGenericException"
 })
 public class OrderProcessingService {
 
   public static final Duration DEFAULT_LOCK_DURATION = Duration.ofMinutes(30);
   private static final int SINGLE_ITEM_COUNT = 1;
-  private static final SecureRandom RANDOM = new SecureRandom();
 
   private final OrderRepository orderRepository;
   private final StoreClient storeClient;
@@ -90,6 +92,9 @@ public class OrderProcessingService {
   @Autowired(required = false)
   private OfferEvaluationService offerEvaluationService;
 
+  @Autowired(required = false)
+  private LoyaltyHoldClient loyaltyHoldClient;
+
   private static final ObjectMapper OFFER_MAPPER = new ObjectMapper();
 
   public OfferEvaluationResult previewOrder(CreateOrderRequest request, String customerId) {
@@ -97,15 +102,23 @@ public class OrderProcessingService {
       return new OfferEvaluationResult(
           BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, List.of(), List.of());
     }
+    List<CreateOrderItemRequest> productItems =
+        request.items().stream()
+            .filter(i -> i.resolvedItemType() == OrderItemType.PRODUCT)
+            .toList();
+    if (productItems.isEmpty()) {
+      return new OfferEvaluationResult(
+          BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, List.of(), List.of());
+    }
     if (offerEvaluationService == null) {
       BigDecimal total =
-          request.items().stream()
+          productItems.stream()
               .map(i -> i.unitPrice().multiply(BigDecimal.valueOf(i.quantity())))
               .reduce(BigDecimal.ZERO, BigDecimal::add);
       return new OfferEvaluationResult(
           total, BigDecimal.ZERO, total, false, List.of(), List.of());
     }
-    return offerEvaluationService.evaluate(request.items(), customerId);
+    return offerEvaluationService.evaluate(productItems, customerId);
   }
 
   public OrderResponse createOrder(
@@ -123,11 +136,23 @@ public class OrderProcessingService {
     }
 
     validateItemPrices(request.items());
+
+    List<CreateOrderItemRequest> productItems =
+        request.items().stream()
+            .filter(i -> i.resolvedItemType() == OrderItemType.PRODUCT)
+            .toList();
+    List<CreateOrderItemRequest> giftItems =
+        request.items().stream().filter(i -> i.resolvedItemType() == OrderItemType.GIFT).toList();
+    if (!giftItems.isEmpty() && loyaltyHoldClient == null) {
+      throw new IllegalStateException(
+          "Loyalty service client is not configured to reserve gift items");
+    }
+
     OfferEvaluationResult offerEvaluation =
-        offerEvaluationService != null
-            ? offerEvaluationService.evaluate(request.items(), customerId)
+        offerEvaluationService != null && !productItems.isEmpty()
+            ? offerEvaluationService.evaluate(productItems, customerId)
             : null;
-    List<ReservedItem> reservedItems = reserveStock(request.items());
+    List<ReservedItem> reservedItems = reserveStock(productItems);
     List<FreeProductGrant> confirmedFreeProducts = new ArrayList<>();
     List<AppliedOfferDto> confirmedAppliedOffers =
         offerEvaluation != null ? new ArrayList<>(offerEvaluation.appliedOffers()) : List.of();
@@ -147,7 +172,9 @@ public class OrderProcessingService {
                 ex.getMessage());
           }
           confirmedAppliedOffers.removeIf(
-              o -> grant.productUid().equals(o.freeProductUid()) && grant.storeUid().equals(o.storeUid()));
+              o ->
+                  grant.productUid().equals(o.freeProductUid())
+                      && grant.storeUid().equals(o.storeUid()));
         }
       }
     }
@@ -162,14 +189,84 @@ public class OrderProcessingService {
             confirmedFreeProducts,
             confirmedAppliedOffers);
 
+    boolean holdCreated = false;
     try {
+      if (!giftItems.isEmpty()) {
+        holdCreated = reserveGiftHold(order, giftItems, customerId);
+      }
       return transactionTemplate != null
           ? transactionTemplate.execute(status -> persistAndMapOrder(order))
           : persistAndMapOrder(order);
     } catch (RuntimeException ex) {
       rollbackReservedStock(reservedItems);
+      if (holdCreated && loyaltyHoldClient != null) {
+        loyaltyHoldClient.releaseHold(order.getOrderReference());
+      }
       throw ex;
     }
+  }
+
+  private boolean reserveGiftHold(
+      Order order, List<CreateOrderItemRequest> giftItems, String customerId) {
+    if (customerId == null || customerId.isBlank()) {
+      throw new ForbiddenException("Authentification requise pour commander un cadeau fidélité.");
+    }
+    List<LoyaltyHoldClient.HoldItemRequest> holdItems =
+        giftItems.stream()
+            .map(
+                i ->
+                    new LoyaltyHoldClient.HoldItemRequest(
+                        i.storeUid(), i.productUid(), i.quantity()))
+            .toList();
+    LoyaltyHoldClient.HoldResponse hold =
+        loyaltyHoldClient.createHold(
+            new LoyaltyHoldClient.CreateHoldRequest(
+                order.getOrderReference(), customerId, order.getExpiresAt(), holdItems));
+    if (hold == null || hold.items() == null) {
+      if (hold != null) {
+        loyaltyHoldClient.releaseHold(order.getOrderReference());
+      }
+      throw new IllegalStateException(
+          "Loyalty service returned an empty hold response for gift reservation");
+    }
+    Map<UUID, Integer> unitCostByGift = new LinkedHashMap<>();
+    for (LoyaltyHoldClient.HoldItemResponse hItem : hold.items()) {
+      if (hItem.giftUid() != null) {
+        unitCostByGift.put(hItem.giftUid(), hItem.unitPointsCost());
+      }
+    }
+    int totalPoints = 0;
+    for (OrderItem item : order.getItems()) {
+      if (item.getItemType() == OrderItemType.GIFT) {
+        Integer unitPts = unitCostByGift.get(item.getProductUid());
+        if (unitPts == null || unitPts <= 0) {
+          loyaltyHoldClient.releaseHold(order.getOrderReference());
+          throw new IllegalStateException(
+              "Invalid or missing points cost in loyalty hold for gift " + item.getProductUid());
+        }
+        int linePts = unitPts * item.getQuantity();
+        item.setPointsCost(linePts);
+        totalPoints += linePts;
+      }
+    }
+    order.setTotalPointsCost(totalPoints);
+    return true;
+  }
+
+  @Transactional(readOnly = true)
+  public boolean hasCustomerPurchasedInStore(String userId, UUID storeUid) {
+    if (userId == null || userId.isBlank() || storeUid == null) {
+      return false;
+    }
+    return orderRepository.existsSettledOrderForCustomerAndStore(userId.trim(), storeUid);
+  }
+
+  @Transactional(readOnly = true)
+  public List<UUID> getCustomerPurchasedStoreUids(String userId) {
+    if (userId == null || userId.isBlank()) {
+      return List.of();
+    }
+    return orderRepository.findSettledStoreUidsByCustomerId(userId.trim());
   }
 
   private Order buildOrderEntity(
@@ -221,9 +318,10 @@ public class OrderProcessingService {
               .unitPrice(itemReq.unitPrice())
               .quantity(itemReq.quantity())
               .totalPrice(lineTotal)
+              .itemType(itemReq.resolvedItemType())
+              .pointsCost(0)
               .build());
     }
-
     for (FreeProductGrant freeGrant : confirmedFreeProducts) {
       order.addItem(
           OrderItem.builder()
@@ -236,6 +334,8 @@ public class OrderProcessingService {
               .unitPrice(BigDecimal.ZERO)
               .quantity(freeGrant.quantity())
               .totalPrice(BigDecimal.ZERO)
+              .itemType(OrderItemType.PRODUCT)
+              .pointsCost(0)
               .build());
     }
 
@@ -246,6 +346,7 @@ public class OrderProcessingService {
     order.setDiscountAmount(discountAmount);
     order.setTotalAmount(totalOrderAmount.subtract(discountAmount).max(BigDecimal.ZERO));
     order.setAppliedOffersJson(serializeAppliedOffers(confirmedAppliedOffers));
+    order.setTotalPointsCost(0);
     return order;
   }
 
@@ -289,6 +390,7 @@ public class OrderProcessingService {
     return PageResponse.from(orders.map(this::mapToResponse));
   }
 
+  @Transactional(readOnly = true)
   public Optional<Order> resolveOrder(String identifier) {
     if (identifier == null || identifier.isBlank()) {
       return Optional.empty();
@@ -488,7 +590,9 @@ public class OrderProcessingService {
               item.getProductName(),
               item.getUnitPrice(),
               item.getQuantity(),
-              item.getTotalPrice());
+              item.getTotalPrice(),
+              item.getItemType() != null ? item.getItemType() : OrderItemType.PRODUCT,
+              item.getPointsCost() != null ? item.getPointsCost() : 0);
       itemResponses.add(itemResp);
 
       storeItemsMap.computeIfAbsent(item.getStoreUid(), k -> new ArrayList<>()).add(itemResp);
@@ -530,6 +634,7 @@ public class OrderProcessingService {
         itemResponses,
         order.getReceiptSentAt(),
         order.getUpdatedAt(),
+        order.getTotalPointsCost() != null ? order.getTotalPointsCost() : 0,
         order.getDiscountAmount() != null ? order.getDiscountAmount() : BigDecimal.ZERO,
         deserializeAppliedOffers(order.getAppliedOffersJson()));
   }
@@ -610,7 +715,12 @@ public class OrderProcessingService {
           previousStatus,
           newStatus);
     }
+    boolean hasGifts = false;
     for (OrderItem item : order.getItems()) {
+      if (item.getItemType() == OrderItemType.GIFT) {
+        hasGifts = true;
+        continue;
+      }
       try {
         storeClient.updateStock(item.getStoreUid(), item.getProductUid(), item.getQuantity());
       } catch (RuntimeException ex) {
@@ -623,6 +733,9 @@ public class OrderProcessingService {
               ex.getMessage());
         }
       }
+    }
+    if (hasGifts && loyaltyHoldClient != null) {
+      loyaltyHoldClient.releaseHold(order.getOrderReference());
     }
   }
 
@@ -647,6 +760,13 @@ public class OrderProcessingService {
   }
 
   private void validateSingleItemPrice(CreateOrderItemRequest item) {
+    if (item.resolvedItemType() == OrderItemType.GIFT) {
+      if (item.unitPrice() == null || item.unitPrice().compareTo(BigDecimal.ZERO) != 0) {
+        throw new IllegalArgumentException(
+            "Gift item unit price must be 0.00 EUR (RG002) for gift " + item.productUid());
+      }
+      return;
+    }
     if (item.unitPrice() == null || item.unitPrice().compareTo(BigDecimal.ZERO) <= 0) {
       throw new IllegalArgumentException(
           "Unit price must be strictly positive for product " + item.productUid());
@@ -681,6 +801,8 @@ public class OrderProcessingService {
 
   private OrderPaidKafkaEvent buildKafkaOrderPaidEvent(Order order) {
     List<StoreOrderBreakdown> breakdowns = computeStoreBreakdowns(order.getItems());
+    List<OrderGiftItemBreakdown> gifts = extractGiftBreakdowns(order.getItems());
+    int totalPoints = order.getTotalPointsCost() != null ? order.getTotalPointsCost() : 0;
     return new OrderPaidKafkaEvent(
         order.getOrderReference(),
         order.getCustomerId(),
@@ -688,7 +810,26 @@ public class OrderProcessingService {
         order.getTotalAmount(),
         order.getCurrency(),
         breakdowns,
-        Instant.now());
+        Instant.now(),
+        totalPoints,
+        gifts);
+  }
+
+  private List<OrderGiftItemBreakdown> extractGiftBreakdowns(List<OrderItem> items) {
+    if (items == null || items.isEmpty()) {
+      return Collections.emptyList();
+    }
+    return items.stream()
+        .filter(item -> item.getItemType() == OrderItemType.GIFT)
+        .map(
+            item ->
+                new OrderGiftItemBreakdown(
+                    item.getStoreUid(),
+                    item.getProductUid(),
+                    item.getProductName(),
+                    item.getQuantity() != null ? item.getQuantity() : 0,
+                    item.getPointsCost() != null ? item.getPointsCost() : 0))
+        .toList();
   }
 
   private List<StoreOrderBreakdown> computeStoreBreakdowns(List<OrderItem> items) {

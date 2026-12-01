@@ -64,16 +64,20 @@ public class StoreClient {
   public fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryResponse
       optimizeItinerary(
           fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryRequest request) {
-    String token =
-        serviceTokenProvider != null ? serviceTokenProvider.generateServiceToken() : null;
     try {
       var requestBuilder = restClient.post().uri("/v1/stores/itinerary/optimize").body(request);
-      if (token != null && !token.isBlank()) {
-        requestBuilder.header(HttpHeaders.AUTHORIZATION, BEARER_PREFIX + token);
-      }
+      applyServiceAuth(requestBuilder);
       return requestBuilder
           .retrieve()
           .body(fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryResponse.class);
+    } catch (HttpClientErrorException.BadRequest ex) {
+      if (log.isWarnEnabled()) {
+        log.warn(
+            "Invalid itinerary optimization request rejected by Store Service: {}",
+            ex.getResponseBodyAsString());
+      }
+      throw new IllegalArgumentException(
+          "Requête de calcul d'itinéraire invalide pour cette commande.", ex);
     } catch (RestClientException ex) {
       if (log.isErrorEnabled()) {
         log.error("Failed to call Store Service optimize itinerary: {}", ex.getMessage());
@@ -83,12 +87,24 @@ public class StoreClient {
     }
   }
 
-  public void updateStock(UUID storeUid, UUID productUid, int quantityDelta) {
+  private void applyServiceAuth(RestClient.RequestHeadersSpec<?> requestBuilder) {
     String token =
         serviceTokenProvider != null ? serviceTokenProvider.generateServiceToken() : null;
+    if (token != null && !token.isBlank()) {
+      requestBuilder.header(HttpHeaders.AUTHORIZATION, BEARER_PREFIX + token);
+    }
+  }
+
+  public void updateStock(UUID storeUid, UUID productUid, int quantityDelta) {
     try {
-      executeStockPatch(storeUid, productUid, quantityDelta, token);
-      logSuccess(storeUid, productUid, quantityDelta);
+      executeStockPatch(storeUid, productUid, quantityDelta);
+      if (log.isInfoEnabled()) {
+        log.info(
+            "Stock updated on Store Service: store={}, product={}, delta={}",
+            storeUid,
+            productUid,
+            quantityDelta);
+      }
     } catch (HttpClientErrorException.BadRequest ex) {
       handleBadRequest(storeUid, productUid, ex);
     } catch (RestClientException ex) {
@@ -97,14 +113,10 @@ public class StoreClient {
   }
 
   public Optional<java.math.BigDecimal> getProductPrice(UUID storeUid, UUID productUid) {
-    String token =
-        serviceTokenProvider != null ? serviceTokenProvider.generateServiceToken() : null;
     try {
       var requestBuilder =
           restClient.get().uri("/v1/stores/{storeUid}/products/{productUid}", storeUid, productUid);
-      if (token != null && !token.isBlank()) {
-        requestBuilder.header(HttpHeaders.AUTHORIZATION, BEARER_PREFIX + token);
-      }
+      applyServiceAuth(requestBuilder);
       Map<?, ?> response = requestBuilder.retrieve().body(Map.class);
       if (response != null && response.get("price") != null) {
         return Optional.of(new java.math.BigDecimal(response.get("price").toString()));
@@ -166,7 +178,7 @@ public class StoreClient {
     }
   }
 
-  private void executeStockPatch(UUID storeUid, UUID productUid, int quantityDelta, String token) {
+  private void executeStockPatch(UUID storeUid, UUID productUid, int quantityDelta) {
     var requestBuilder =
         restClient
             .patch()
@@ -174,21 +186,14 @@ public class StoreClient {
             .contentType(MediaType.APPLICATION_JSON)
             .body(Map.of("quantityDelta", quantityDelta));
 
-    if (token != null && !token.isBlank()) {
-      requestBuilder.header(HttpHeaders.AUTHORIZATION, BEARER_PREFIX + token);
-    }
-
+    applyServiceAuth(requestBuilder);
     requestBuilder.retrieve().toBodilessEntity();
   }
 
   public List<StoreOfferDto> getActiveOffers(UUID storeUid) {
-    String token =
-        serviceTokenProvider != null ? serviceTokenProvider.generateServiceToken() : null;
     try {
       var requestBuilder = restClient.get().uri("/v1/stores/{storeUid}/offers", storeUid);
-      if (token != null && !token.isBlank()) {
-        requestBuilder.header(HttpHeaders.AUTHORIZATION, BEARER_PREFIX + token);
-      }
+      applyServiceAuth(requestBuilder);
       StoreOfferDto[] offers = requestBuilder.retrieve().body(StoreOfferDto[].class);
       return offers != null ? Arrays.asList(offers) : List.of();
     } catch (RestClientException ex) {
@@ -201,17 +206,6 @@ public class StoreClient {
       return List.of();
     }
   }
-
-  private void logSuccess(UUID storeUid, UUID productUid, int quantityDelta) {
-    if (log.isInfoEnabled()) {
-      log.info(
-          "Stock updated on Store Service: store={}, product={}, delta={}",
-          storeUid,
-          productUid,
-          quantityDelta);
-    }
-  }
-
   private void handleBadRequest(
       UUID storeUid, UUID productUid, HttpClientErrorException.BadRequest ex) {
     if (log.isWarnEnabled()) {

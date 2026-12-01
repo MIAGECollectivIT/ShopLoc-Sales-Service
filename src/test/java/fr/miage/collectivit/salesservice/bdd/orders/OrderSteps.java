@@ -17,7 +17,9 @@ import fr.miage.collectivit.salesservice.dto.UpdateOrderStatusRequest;
 import fr.miage.collectivit.salesservice.model.Order;
 import fr.miage.collectivit.salesservice.model.OrderItem;
 import fr.miage.collectivit.salesservice.model.OrderStatus;
+import fr.miage.collectivit.salesservice.model.PaymentTransaction;
 import fr.miage.collectivit.salesservice.repository.OrderRepository;
+import fr.miage.collectivit.salesservice.repository.PaymentTransactionRepository;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.When;
@@ -54,6 +56,7 @@ public class OrderSteps extends AbstractScenario {
   private final WebApplicationContext webApplicationContext;
   private final ScenarioContext scenarioContext;
   private final OrderRepository orderRepository;
+  private final PaymentTransactionRepository paymentTransactionRepository;
   private final StoreClient storeClient;
 
   private MockMvc mockMvc;
@@ -96,6 +99,9 @@ public class OrderSteps extends AbstractScenario {
     mockStoreServer
         .expect(ExpectedCount.manyTimes(), requestTo(Matchers.containsString("/products/")))
         .andRespond(withSuccess("{\"price\":10.00}", MediaType.APPLICATION_JSON));
+    mockStoreServer
+        .expect(ExpectedCount.manyTimes(), requestTo(Matchers.containsString("/offers")))
+        .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
     storeClient.setRestClient(builder.build());
   }
 
@@ -173,6 +179,9 @@ public class OrderSteps extends AbstractScenario {
     mockStoreServer
         .expect(ExpectedCount.manyTimes(), requestTo(Matchers.containsString("/products/")))
         .andRespond(withSuccess("{\"price\":10.00}", MediaType.APPLICATION_JSON));
+    mockStoreServer
+        .expect(ExpectedCount.manyTimes(), requestTo(Matchers.containsString("/offers")))
+        .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
     storeClient.setRestClient(builder.build());
   }
 
@@ -239,6 +248,17 @@ public class OrderSteps extends AbstractScenario {
 
     Order saved = orderRepository.save(order);
     currentOrderReference = saved.getOrderReference();
+    paymentTransactionRepository.save(
+        PaymentTransaction.builder()
+            .transactionId("TXN-BDD-" + java.util.UUID.randomUUID())
+            .reference(currentOrderReference)
+            .amount(new BigDecimal("15.00"))
+            .currency("EUR")
+            .status(PaymentTransaction.RG001_APPROVED_STATUS)
+            .authorizationCode("AUTH-BDD")
+            .paymentMethodToken("tok_bdd")
+            .userId("cust-bdd")
+            .build());
   }
 
   @When("the order status is updated to {string}")

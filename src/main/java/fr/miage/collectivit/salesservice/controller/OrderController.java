@@ -22,6 +22,7 @@ import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -95,6 +96,51 @@ public class OrderController {
       @Valid @RequestBody CreateOrderRequest requestDto, HttpServletRequest request) {
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
     return ResponseEntity.ok(orderProcessingService.previewOrder(requestDto, userId));
+  }
+
+  @GetMapping("/customers/{userId}/stores/{storeUid}/has-purchase")
+  @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
+  @Operation(summary = "Check whether a customer has at least one settled purchase in a store")
+  public ResponseEntity<Map<String, Boolean>> hasCustomerPurchasedInStore(
+      @PathVariable String userId, @PathVariable UUID storeUid, HttpServletRequest request) {
+    verifySelfOrPrivileged(userId, request);
+    String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
+    if (UserRole.MERCHANT.name().equalsIgnoreCase(role)) {
+      String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
+      Set<UUID> merchantStoreUids = storeClient.getMerchantStoreUids(rawToken);
+      if (!merchantStoreUids.contains(storeUid)) {
+        throw new ForbiddenException(
+            "Access denied: merchants can only check purchases for their own stores");
+      }
+    }
+    boolean hasPurchase = orderProcessingService.hasCustomerPurchasedInStore(userId, storeUid);
+    return ResponseEntity.ok(Map.of("hasPurchase", hasPurchase));
+  }
+
+  @GetMapping("/customers/{userId}/purchased-stores")
+  @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
+  @Operation(summary = "List store UIDs where a customer has at least one settled purchase")
+  public ResponseEntity<List<UUID>> getCustomerPurchasedStores(
+      @PathVariable String userId, HttpServletRequest request) {
+    verifySelfOrPrivileged(userId, request);
+    List<UUID> purchasedStores = orderProcessingService.getCustomerPurchasedStoreUids(userId);
+    String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
+    if (UserRole.MERCHANT.name().equalsIgnoreCase(role)) {
+      String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
+      Set<UUID> merchantStoreUids = storeClient.getMerchantStoreUids(rawToken);
+      purchasedStores = purchasedStores.stream().filter(merchantStoreUids::contains).toList();
+    }
+    return ResponseEntity.ok(purchasedStores);
+  }
+
+  private void verifySelfOrPrivileged(String targetUserId, HttpServletRequest request) {
+    String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
+    if (UserRole.CLIENT.name().equalsIgnoreCase(role)) {
+      String callerUserId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
+      if (callerUserId == null || !callerUserId.equals(targetUserId)) {
+        throw new ForbiddenException("Access denied: clients can only query their own purchases");
+      }
+    }
   }
 
   @GetMapping
@@ -196,6 +242,12 @@ public class OrderController {
             .distinct()
             .toList();
 
+    if (storeUids.isEmpty()) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST,
+          "Aucun identifiant de commerce valide (storeUid) n'est associé à cette commande.");
+    }
+
     var optRequest = buildOptimizeRequest(storeUids, request);
     var response = storeClient.optimizeItinerary(optRequest);
     return ResponseEntity.ok(response);
@@ -253,8 +305,8 @@ public class OrderController {
     OrderResponse existingOrder = orderProcessingService.getOrderByReference(reference);
     verifyOrderReadAccess(existingOrder, role, userId, rawToken);
 
+    boolean isPaidTransition = OrderStatus.PAID.name().equalsIgnoreCase(requestDto.status());
     if (UserRole.CLIENT.name().equalsIgnoreCase(role)) {
-      boolean isPaidTransition = OrderStatus.PAID.name().equalsIgnoreCase(requestDto.status());
       boolean isAllowedStatus =
           isPaidTransition || OrderStatus.CANCELLED.name().equalsIgnoreCase(requestDto.status());
       if (!isAllowedStatus) {
@@ -265,9 +317,11 @@ public class OrderController {
         throw new ForbiddenException(
             "Access denied: clients can only cancel orders in PENDING_PAYMENT status");
       }
-      if (isPaidTransition) {
-        orderProcessingService.verifyOrderPaymentSettled(existingOrder.orderReference());
-      }
+    }
+    if (isPaidTransition
+        && (UserRole.CLIENT.name().equalsIgnoreCase(role)
+            || UserRole.MERCHANT.name().equalsIgnoreCase(role))) {
+      orderProcessingService.verifyOrderPaymentSettled(reference);
     }
 
     return ResponseEntity.ok(

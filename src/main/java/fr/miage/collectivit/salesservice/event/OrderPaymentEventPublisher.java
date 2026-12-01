@@ -51,11 +51,17 @@ public class OrderPaymentEventPublisher {
   }
 
   private boolean isValidEvent(OrderPaidKafkaEvent event) {
-    return event != null
-        && event.orderReference() != null
-        && !event.orderReference().isBlank()
-        && event.totalAmount() != null
-        && event.totalAmount().compareTo(BigDecimal.ZERO) > 0;
+    if (event == null || event.orderReference() == null || event.orderReference().isBlank()) {
+      return false;
+    }
+    boolean hasPositiveAmount =
+        event.totalAmount() != null && event.totalAmount().compareTo(BigDecimal.ZERO) > 0;
+    boolean hasGiftPoints =
+        event.totalAmount() != null
+            && event.totalAmount().compareTo(BigDecimal.ZERO) >= 0
+            && event.totalPointsCost() != null
+            && event.totalPointsCost() > 0;
+    return hasPositiveAmount || hasGiftPoints;
   }
 
   private String resolvePartitionKey(OrderPaidKafkaEvent event) {

@@ -133,16 +133,7 @@ public class PaymentService {
   @Transactional(readOnly = true)
   public List<UserPaymentTransactionResponse> getUserTransactions(
       String userId, Instant from, Instant to) {
-    if (!hasText(userId)) {
-      throw new IllegalArgumentException("User ID must not be blank");
-    }
-    if (from == null || to == null) {
-      throw new IllegalArgumentException("Both 'from' and 'to' date parameters are required");
-    }
-    if (from.isAfter(to)) {
-      throw new IllegalArgumentException(
-          "The 'from' timestamp must be before or equal to 'to' timestamp");
-    }
+    validateUserTransactionsQuery(userId, from, to);
 
     return paymentTransactionRepository
         .findByUserIdAndStatusAndCreatedAtBetweenOrderByCreatedAtDesc(
@@ -155,6 +146,15 @@ public class PaymentService {
   @Transactional(readOnly = true)
   public PageResponse<UserPaymentTransactionResponse> getUserTransactions(
       String userId, Instant from, Instant to, Pageable pageable) {
+    validateUserTransactionsQuery(userId, from, to);
+
+    Page<PaymentTransaction> page =
+        paymentTransactionRepository.findByUserIdAndStatusAndCreatedAtBetweenOrderByCreatedAtDesc(
+            userId.trim(), PaymentTransaction.RG001_APPROVED_STATUS, from, to, pageable);
+    return PageResponse.from(page.map(UserPaymentTransactionResponse::fromEntity));
+  }
+
+  private void validateUserTransactionsQuery(String userId, Instant from, Instant to) {
     if (!hasText(userId)) {
       throw new IllegalArgumentException("User ID must not be blank");
     }
@@ -165,11 +165,6 @@ public class PaymentService {
       throw new IllegalArgumentException(
           "The 'from' timestamp must be before or equal to 'to' timestamp");
     }
-
-    Page<PaymentTransaction> page =
-        paymentTransactionRepository.findByUserIdAndStatusAndCreatedAtBetweenOrderByCreatedAtDesc(
-            userId.trim(), PaymentTransaction.RG001_APPROVED_STATUS, from, to, pageable);
-    return PageResponse.from(page.map(UserPaymentTransactionResponse::fromEntity));
   }
 
   @Transactional(readOnly = true)

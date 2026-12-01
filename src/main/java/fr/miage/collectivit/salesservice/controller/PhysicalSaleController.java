@@ -1,7 +1,9 @@
 package fr.miage.collectivit.salesservice.controller;
 
+import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.dto.PhysicalSaleRequest;
 import fr.miage.collectivit.salesservice.dto.PhysicalSaleResponse;
+import fr.miage.collectivit.salesservice.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
 import fr.miage.collectivit.salesservice.security.RequiresRole;
 import fr.miage.collectivit.salesservice.security.UserRole;
@@ -12,6 +14,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.util.Set;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -31,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PhysicalSaleController {
 
   private final PhysicalSaleService physicalSaleService;
+  private final StoreClient storeClient;
 
   @PostMapping
   @RequiresRole({UserRole.MERCHANT, UserRole.ADMIN})
@@ -51,6 +56,15 @@ public class PhysicalSaleController {
       })
   public ResponseEntity<PhysicalSaleResponse> recordPhysicalSale(
       @Valid @RequestBody PhysicalSaleRequest requestDto, HttpServletRequest request) {
+    String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
+    if (UserRole.MERCHANT.name().equalsIgnoreCase(role)) {
+      String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
+      Set<UUID> merchantStoreUids = storeClient.getMerchantStoreUids(rawToken);
+      if (requestDto.storeUid() == null || !merchantStoreUids.contains(requestDto.storeUid())) {
+        throw new ForbiddenException(
+            "Access denied: merchants can only record sales for their own stores");
+      }
+    }
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
     PhysicalSaleResponse response = physicalSaleService.recordPhysicalSale(requestDto, userId);
     return ResponseEntity.status(HttpStatus.CREATED).body(response);

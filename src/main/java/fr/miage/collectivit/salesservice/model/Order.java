@@ -61,6 +61,10 @@ public class Order {
   @Column(name = "applied_offers_json", columnDefinition = "TEXT")
   private String appliedOffersJson;
 
+  @Column(name = "total_points_cost", nullable = false)
+  @Builder.Default
+  private Integer totalPointsCost = 0;
+
   @Column(name = "currency", nullable = false, length = 3)
   private String currency;
 
@@ -112,6 +116,9 @@ public class Order {
     }
     if (this.discountAmount == null) {
       this.discountAmount = BigDecimal.ZERO;
+    }
+    if (this.totalPointsCost == null) {
+      this.totalPointsCost = 0;
     }
   }
 
