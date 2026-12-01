@@ -54,6 +54,13 @@ public class Order {
   @Column(name = "total_amount", nullable = false, precision = 10, scale = 2)
   private BigDecimal totalAmount;
 
+  @Column(name = "discount_amount", nullable = false, precision = 10, scale = 2)
+  @Builder.Default
+  private BigDecimal discountAmount = BigDecimal.ZERO;
+
+  @Column(name = "applied_offers_json", columnDefinition = "TEXT")
+  private String appliedOffersJson;
+
   @Column(name = "currency", nullable = false, length = 3)
   private String currency;
 
@@ -102,6 +109,9 @@ public class Order {
     }
     if (this.status == null) {
       this.status = OrderStatus.PENDING_PAYMENT;
+    }
+    if (this.discountAmount == null) {
+      this.discountAmount = BigDecimal.ZERO;
     }
   }
 
