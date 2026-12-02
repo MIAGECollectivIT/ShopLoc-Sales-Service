@@ -143,9 +143,12 @@ public class OrderProcessingService {
             .toList();
     List<CreateOrderItemRequest> giftItems =
         request.items().stream().filter(i -> i.resolvedItemType() == OrderItemType.GIFT).toList();
-    if (!giftItems.isEmpty() && loyaltyHoldClient == null) {
-      throw new IllegalStateException(
-          "Loyalty service client is not configured to reserve gift items");
+    if (!giftItems.isEmpty()) {
+      validateGiftsHaveStoreProduct(productItems, giftItems);
+      if (loyaltyHoldClient == null) {
+        throw new IllegalStateException(
+            "Loyalty service client is not configured to reserve gift items");
+      }
     }
 
     OfferEvaluationResult offerEvaluation =
@@ -760,6 +763,23 @@ public class OrderProcessingService {
         throw runtimeEx;
       }
       throw ex;
+    }
+  }
+
+  private void validateGiftsHaveStoreProduct(
+      List<CreateOrderItemRequest> productItems, List<CreateOrderItemRequest> giftItems) {
+    Set<UUID> productStores = new java.util.HashSet<>();
+    for (CreateOrderItemRequest product : productItems) {
+      productStores.add(product.storeUid());
+    }
+    for (CreateOrderItemRequest gift : giftItems) {
+      if (!productStores.contains(gift.storeUid())) {
+        throw new IllegalArgumentException(
+            "Gift item "
+                + gift.productUid()
+                + " requires at least one Click & Collect product from store "
+                + gift.storeUid());
+      }
     }
   }
 
