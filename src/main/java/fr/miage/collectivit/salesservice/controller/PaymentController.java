@@ -87,7 +87,7 @@ public class PaymentController {
   }
 
   @GetMapping("/users/{userId}/transactions")
-  @RequiresRole({UserRole.CLIENT, UserRole.ADMIN})
+  @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
   @Operation(
       summary = "Extract approved payment transactions for a user within a time interval",
       description =
@@ -111,7 +111,7 @@ public class PaymentController {
   }
 
   @GetMapping("/users/{userId}/transactions/page")
-  @RequiresRole({UserRole.CLIENT, UserRole.ADMIN})
+  @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
   @Operation(
       summary = "Extract paginated approved payment transactions for a user within a time interval",
       description =

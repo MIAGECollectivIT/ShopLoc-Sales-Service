@@ -329,7 +329,7 @@ public class OrderController {
   }
 
   @GetMapping("/{identifier}/receipt")
-  @RequiresRole({UserRole.CLIENT, UserRole.ADMIN})
+  @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
   @Operation(
       summary = "Download official purchase proof and click & collect receipt as PDF (SLE-21)",
       description =
@@ -364,7 +364,7 @@ public class OrderController {
   }
 
   @PostMapping("/{identifier}/resend-receipt")
-  @RequiresRole({UserRole.CLIENT, UserRole.ADMIN})
+  @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
   @Operation(
       summary = "Resend official receipt email with PDF attachment (SLE-21)",
       description =
@@ -407,7 +407,7 @@ public class OrderController {
       return;
     }
 
-    boolean isOwner = userId != null && userId.equals(order.customerId());
+    boolean isOwner = order != null && userId != null && userId.equals(order.customerId());
     if (isOwner) {
       return;
     }
@@ -422,13 +422,13 @@ public class OrderController {
       return;
     }
 
-    if (UserRole.MERCHANT.name().equalsIgnoreCase(role)) {
-      orderProcessingService.verifyMerchantOwnsOrderStore(order, rawToken);
+    boolean isOwner = order != null && userId != null && userId.equals(order.customerId());
+    if (isOwner) {
       return;
     }
 
-    boolean isOwner = userId != null && userId.equals(order.customerId());
-    if (isOwner) {
+    if (UserRole.MERCHANT.name().equalsIgnoreCase(role)) {
+      orderProcessingService.verifyMerchantOwnsOrderStore(order, rawToken);
       return;
     }
 
