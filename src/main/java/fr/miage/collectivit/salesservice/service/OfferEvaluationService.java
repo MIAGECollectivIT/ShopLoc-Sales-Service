@@ -34,6 +34,11 @@ public class OfferEvaluationService {
   private final LoyaltyRateClient loyaltyRateClient;
 
   public OfferEvaluationResult evaluate(List<CreateOrderItemRequest> items, String customerId) {
+    return evaluate(items, customerId, null);
+  }
+
+  public OfferEvaluationResult evaluate(
+      List<CreateOrderItemRequest> items, String customerId, String callerBearerToken) {
     if (items == null || items.isEmpty()) {
       return emptyResult();
     }
@@ -41,7 +46,8 @@ public class OfferEvaluationService {
     Map<UUID, StoreCartSummary> byStore = groupByStore(items);
     BigDecimal originalTotal = computeOriginalTotal(byStore);
     Map<UUID, List<StoreOfferDto>> offersByStore = fetchOffersByStore(byStore);
-    boolean isVfp = hasAnyVfpOffer(offersByStore) && loyaltyRateClient.isUserVfp(customerId);
+    boolean isVfp =
+        hasAnyVfpOffer(offersByStore) && resolveCustomerVfpStatus(customerId, callerBearerToken);
     Instant now = Instant.now();
 
     EvaluationAccumulator acc = new EvaluationAccumulator();
@@ -95,6 +101,13 @@ public class OfferEvaluationService {
     return offersByStore.values().stream()
         .flatMap(List::stream)
         .anyMatch(o -> PROFILE_VFP_ONLY.equalsIgnoreCase(o.targetProfile()));
+  }
+
+  private boolean resolveCustomerVfpStatus(String customerId, String callerBearerToken) {
+    if (callerBearerToken != null && !callerBearerToken.isBlank()) {
+      return loyaltyRateClient.isUserVfp(customerId, callerBearerToken);
+    }
+    return loyaltyRateClient.isUserVfp(customerId);
   }
 
   private void evaluateStoreOffers(

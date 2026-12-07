@@ -105,6 +105,11 @@ public class OrderProcessingService {
   private static final ObjectMapper OFFER_MAPPER = new ObjectMapper();
 
   public OfferEvaluationResult previewOrder(CreateOrderRequest request, String customerId) {
+    return previewOrder(request, customerId, null);
+  }
+
+  public OfferEvaluationResult previewOrder(
+      CreateOrderRequest request, String customerId, String callerBearerToken) {
     if (request == null || request.items() == null || request.items().isEmpty()) {
       return new OfferEvaluationResult(
           BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, List.of(), List.of());
@@ -124,12 +129,24 @@ public class OrderProcessingService {
               .reduce(BigDecimal.ZERO, BigDecimal::add);
       return new OfferEvaluationResult(total, BigDecimal.ZERO, total, false, List.of(), List.of());
     }
-    return offerEvaluationService.evaluate(productItems, customerId);
+    return (callerBearerToken != null && !callerBearerToken.isBlank())
+        ? offerEvaluationService.evaluate(productItems, customerId, callerBearerToken)
+        : offerEvaluationService.evaluate(productItems, customerId);
+  }
+
+  private OfferEvaluationResult evaluateOrderOffers(
+      List<CreateOrderItemRequest> productItems, String customerId, String callerBearerToken) {
+    if (offerEvaluationService == null || productItems.isEmpty()) {
+      return null;
+    }
+    return (callerBearerToken != null && !callerBearerToken.isBlank())
+        ? offerEvaluationService.evaluate(productItems, customerId, callerBearerToken)
+        : offerEvaluationService.evaluate(productItems, customerId);
   }
 
   public OrderResponse createOrder(
       CreateOrderRequest request, String customerId, String customerEmail) {
-    return createOrder(request, customerId, customerEmail, null);
+    return createOrder(request, new CustomerContext(customerId, customerEmail, null, null));
   }
 
   public OrderResponse createOrder(
@@ -137,6 +154,15 @@ public class OrderProcessingService {
       String customerId,
       String customerEmail,
       String authenticatedClientCode) {
+    return createOrder(
+        request, new CustomerContext(customerId, customerEmail, authenticatedClientCode, null));
+  }
+
+  public OrderResponse createOrder(CreateOrderRequest request, CustomerContext customer) {
+    String customerId = customer != null ? customer.customerId() : null;
+    String customerEmail = customer != null ? customer.customerEmail() : null;
+    String authenticatedClientCode = customer != null ? customer.clientCode() : null;
+    String callerBearerToken = customer != null ? customer.bearerToken() : null;
     if (request.items() == null || request.items().isEmpty()) {
       throw new IllegalArgumentException("Order must contain at least one item");
     }
@@ -158,9 +184,7 @@ public class OrderProcessingService {
     }
 
     OfferEvaluationResult offerEvaluation =
-        offerEvaluationService != null && !productItems.isEmpty()
-            ? offerEvaluationService.evaluate(productItems, customerId)
-            : null;
+        evaluateOrderOffers(productItems, customerId, callerBearerToken);
     List<ReservedItem> reservedItems = reserveStock(productItems);
     List<FreeProductGrant> confirmedFreeProducts = new ArrayList<>();
     List<AppliedOfferDto> confirmedAppliedOffers =
@@ -944,6 +968,9 @@ public class OrderProcessingService {
         });
     return breakdowns;
   }
+
+  public record CustomerContext(
+      String customerId, String customerEmail, String clientCode, String bearerToken) {}
 
   private record ReservedItem(UUID storeUid, UUID productUid, int quantity) {}
 }

@@ -80,9 +80,14 @@ public class OrderController {
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
     String userEmail = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_EMAIL);
     String clientCode = (String) request.getAttribute(JwtAuthInterceptor.ATTR_CLIENT_CODE);
+    String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
 
     OrderResponse response =
-        orderProcessingService.createOrder(requestDto, userId, userEmail, clientCode);
+        (rawToken != null && !rawToken.isBlank())
+            ? orderProcessingService.createOrder(
+                requestDto,
+                new OrderProcessingService.CustomerContext(userId, userEmail, clientCode, rawToken))
+            : orderProcessingService.createOrder(requestDto, userId, userEmail, clientCode);
     return ResponseEntity.status(HttpStatus.CREATED).body(response);
   }
 
@@ -95,7 +100,12 @@ public class OrderController {
   public ResponseEntity<OfferEvaluationResult> previewOrder(
       @Valid @RequestBody CreateOrderRequest requestDto, HttpServletRequest request) {
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
-    return ResponseEntity.ok(orderProcessingService.previewOrder(requestDto, userId));
+    String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
+    OfferEvaluationResult preview =
+        (rawToken != null && !rawToken.isBlank())
+            ? orderProcessingService.previewOrder(requestDto, userId, rawToken)
+            : orderProcessingService.previewOrder(requestDto, userId);
+    return ResponseEntity.ok(preview);
   }
 
   @GetMapping("/customers/{userId}/stores/{storeUid}/has-purchase")
@@ -304,28 +314,79 @@ public class OrderController {
     String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
     OrderResponse existingOrder = orderProcessingService.getOrderByReference(reference);
     verifyOrderReadAccess(existingOrder, role, userId, rawToken);
+    enforceStatusTransitionRules(
+        existingOrder, reference, requestDto.status(), role, userId, rawToken);
 
-    boolean isPaidTransition = OrderStatus.PAID.name().equalsIgnoreCase(requestDto.status());
-    if (UserRole.CLIENT.name().equalsIgnoreCase(role)) {
-      boolean isAllowedStatus =
-          isPaidTransition || OrderStatus.CANCELLED.name().equalsIgnoreCase(requestDto.status());
-      if (!isAllowedStatus) {
-        throw new ForbiddenException(
-            "Access denied: clients are only permitted to pay or cancel their own pending orders");
-      }
-      if (!OrderStatus.PENDING_PAYMENT.name().equalsIgnoreCase(existingOrder.status())) {
-        throw new ForbiddenException(
-            "Access denied: clients can only cancel orders in PENDING_PAYMENT status");
-      }
+    return ResponseEntity.ok(
+        orderProcessingService.updateOrderStatus(reference, requestDto.status()));
+  }
+
+  private void enforceStatusTransitionRules(
+      OrderResponse existingOrder,
+      String reference,
+      String targetStatus,
+      String role,
+      String userId,
+      String rawToken) {
+    if (UserRole.ADMIN.name().equalsIgnoreCase(role)) {
+      return;
     }
+
+    boolean isPaidTransition = OrderStatus.PAID.name().equalsIgnoreCase(targetStatus);
+    boolean isCancelTransition = OrderStatus.CANCELLED.name().equalsIgnoreCase(targetStatus);
+
+    if (UserRole.CLIENT.name().equalsIgnoreCase(role)) {
+      enforceClientStatusRules(existingOrder, isPaidTransition, isCancelTransition);
+    } else if (UserRole.MERCHANT.name().equalsIgnoreCase(role)) {
+      enforceMerchantStatusRules(
+          existingOrder, targetStatus, userId, rawToken, isPaidTransition, isCancelTransition);
+    }
+
     if (isPaidTransition
         && (UserRole.CLIENT.name().equalsIgnoreCase(role)
             || UserRole.MERCHANT.name().equalsIgnoreCase(role))) {
       orderProcessingService.verifyOrderPaymentSettled(reference);
     }
+  }
 
-    return ResponseEntity.ok(
-        orderProcessingService.updateOrderStatus(reference, requestDto.status()));
+  private void enforceClientStatusRules(
+      OrderResponse existingOrder, boolean isPaidTransition, boolean isCancelTransition) {
+    if (!isPaidTransition && !isCancelTransition) {
+      throw new ForbiddenException(
+          "Access denied: clients are only permitted to pay or cancel their own pending orders");
+    }
+    if (existingOrder == null
+        || !OrderStatus.PENDING_PAYMENT.name().equalsIgnoreCase(existingOrder.status())) {
+      throw new ForbiddenException(
+          "Access denied: clients can only cancel orders in PENDING_PAYMENT status");
+    }
+  }
+
+  private void enforceMerchantStatusRules(
+      OrderResponse existingOrder,
+      String targetStatus,
+      String userId,
+      String rawToken,
+      boolean isPaidTransition,
+      boolean isCancelTransition) {
+    boolean isOwner =
+        existingOrder != null && userId != null && userId.equals(existingOrder.customerId());
+    if (isOwner) {
+      boolean isPendingOrder =
+          OrderStatus.PENDING_PAYMENT.name().equalsIgnoreCase(existingOrder.status());
+      boolean isAllowedCustomerTransition =
+          isPendingOrder && (isPaidTransition || isCancelTransition);
+      if (!isAllowedCustomerTransition) {
+        orderProcessingService.verifyMerchantOwnsOrderStore(existingOrder, rawToken);
+      }
+    }
+    boolean isCompletedTransition = OrderStatus.COMPLETED.name().equalsIgnoreCase(targetStatus);
+    if (isCompletedTransition
+        && existingOrder != null
+        && !OrderStatus.PAID.name().equalsIgnoreCase(existingOrder.status())) {
+      throw new ForbiddenException(
+          "Access denied: only PAID orders can be transitioned to COMPLETED");
+    }
   }
 
   @GetMapping("/{identifier}/receipt")
