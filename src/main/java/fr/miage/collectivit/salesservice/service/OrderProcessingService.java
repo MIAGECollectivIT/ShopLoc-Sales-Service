@@ -24,11 +24,14 @@ import fr.miage.collectivit.salesservice.model.Order;
 import fr.miage.collectivit.salesservice.model.OrderItem;
 import fr.miage.collectivit.salesservice.model.OrderItemType;
 import fr.miage.collectivit.salesservice.model.OrderStatus;
+import fr.miage.collectivit.salesservice.model.OrderStorePickup;
 import fr.miage.collectivit.salesservice.model.WalletTransactionType;
 import fr.miage.collectivit.salesservice.repository.OrderRepository;
+import fr.miage.collectivit.salesservice.repository.OrderStorePickupRepository;
 import fr.miage.collectivit.salesservice.repository.PaymentTransactionRepository;
 import fr.miage.collectivit.salesservice.repository.WalletTransactionRepository;
 import fr.miage.collectivit.salesservice.security.UserRole;
+import fr.miage.collectivit.salesservice.service.pickup.MerchantStoreOrderMapper;
 import fr.miage.collectivit.salesservice.service.receipt.OrderPaidEvent;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -95,6 +98,9 @@ public class OrderProcessingService {
 
   @Autowired(required = false)
   private LoyaltyHoldClient loyaltyHoldClient;
+
+  @Autowired(required = false)
+  private OrderStorePickupRepository orderStorePickupRepository;
 
   private static final ObjectMapper OFFER_MAPPER = new ObjectMapper();
 
@@ -376,7 +382,10 @@ public class OrderProcessingService {
     } else {
       orders = List.of();
     }
-    return orders.stream().map(this::mapToResponse).toList();
+    Map<Long, Map<UUID, OrderStorePickup>> pickupsByOrder = loadPickupsForOrders(orders);
+    return orders.stream()
+        .map(o -> mapToResponse(o, pickupsByOrder.getOrDefault(o.getId(), Map.of())))
+        .toList();
   }
 
   @Transactional(readOnly = true)
@@ -390,7 +399,30 @@ public class OrderProcessingService {
     } else {
       orders = Page.empty(pageable);
     }
-    return PageResponse.from(orders.map(this::mapToResponse));
+    Map<Long, Map<UUID, OrderStorePickup>> pickupsByOrder =
+        loadPickupsForOrders(orders.getContent());
+    return PageResponse.from(
+        orders.map(o -> mapToResponse(o, pickupsByOrder.getOrDefault(o.getId(), Map.of()))));
+  }
+
+  @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
+  private Map<Long, Map<UUID, OrderStorePickup>> loadPickupsForOrders(List<Order> orders) {
+    if (orderStorePickupRepository == null || orders == null || orders.isEmpty()) {
+      return Map.of();
+    }
+    List<Long> orderIds = orders.stream().map(Order::getId).filter(Objects::nonNull).toList();
+    if (orderIds.isEmpty()) {
+      return Map.of();
+    }
+    Map<Long, Map<UUID, OrderStorePickup>> result = new LinkedHashMap<>();
+    for (OrderStorePickup p : orderStorePickupRepository.findByOrderIdIn(orderIds)) {
+      if (p.getOrder() != null && p.getOrder().getId() != null && p.getStoreUid() != null) {
+        result
+            .computeIfAbsent(p.getOrder().getId(), k -> new LinkedHashMap<>())
+            .put(p.getStoreUid(), p);
+      }
+    }
+    return result;
   }
 
   @Transactional(readOnly = true)
@@ -579,6 +611,20 @@ public class OrderProcessingService {
 
   @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
   public OrderResponse mapToResponse(Order order) {
+    Map<UUID, OrderStorePickup> storePickups = new LinkedHashMap<>();
+    if (orderStorePickupRepository != null && order.getId() != null) {
+      for (OrderStorePickup p : orderStorePickupRepository.findByOrderId(order.getId())) {
+        if (p.getStoreUid() != null) {
+          storePickups.put(p.getStoreUid(), p);
+        }
+      }
+    }
+    return mapToResponse(order, storePickups);
+  }
+
+  @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
+  private OrderResponse mapToResponse(
+      Order order, Map<UUID, OrderStorePickup> storePickupsByStoreUid) {
     List<OrderItemResponse> itemResponses = new ArrayList<>();
     Map<UUID, List<OrderItemResponse>> storeItemsMap = new LinkedHashMap<>();
     Map<UUID, String> storeNamesMap = new LinkedHashMap<>();
@@ -617,9 +663,25 @@ public class OrderProcessingService {
       int count = storeItems.stream().mapToInt(OrderItemResponse::quantity).sum();
 
       String storeName = storeNamesMap.getOrDefault(storeUid, "Commerce " + storeUid);
+      OrderStorePickup pickup =
+          storePickupsByStoreUid != null ? storePickupsByStoreUid.get(storeUid) : null;
+      String pickupStatus = MerchantStoreOrderMapper.resolveEffectivePickupStatus(order, pickup);
+      Instant pickedUpAt =
+          pickup != null
+              ? pickup.getPickedUpAt()
+              : (order.getStatus() == OrderStatus.COMPLETED ? order.getUpdatedAt() : null);
 
       storeSummaries.add(
-          new OrderStoreSummaryResponse(storeUid, storeName, subtotal, count, storeItems));
+          new OrderStoreSummaryResponse(
+              storeUid,
+              storeName,
+              subtotal,
+              count,
+              storeItems,
+              pickupStatus,
+              pickup != null ? pickup.getPickupDeadline() : null,
+              pickup != null ? pickup.getValidatedAt() : null,
+              pickedUpAt));
     }
 
     return new OrderResponse(

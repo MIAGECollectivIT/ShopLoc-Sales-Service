@@ -32,6 +32,7 @@ import org.springframework.web.client.RestClientException;
 @Slf4j
 @Setter
 @Component
+@SuppressWarnings("PMD.GodClass")
 public class StoreClient {
 
   public static final String STOCK_UPDATE_PATH =
@@ -188,6 +189,27 @@ public class StoreClient {
 
     applyServiceAuth(requestBuilder);
     requestBuilder.retrieve().toBodilessEntity();
+  }
+
+  public Optional<String> getStoreAddress(UUID storeUid) {
+    if (storeUid == null) {
+      return Optional.empty();
+    }
+    try {
+      var requestBuilder = restClient.get().uri("/v1/stores/{storeUid}", storeUid);
+      applyServiceAuth(requestBuilder);
+      Map<?, ?> response = requestBuilder.retrieve().body(Map.class);
+      if (response != null && response.get("address") != null) {
+        String addr = response.get("address").toString().trim();
+        return addr.isEmpty() ? Optional.empty() : Optional.of(addr);
+      }
+      return Optional.empty();
+    } catch (RestClientException ex) {
+      if (log.isDebugEnabled()) {
+        log.debug("Could not fetch store address for {}: {}", storeUid, ex.getMessage());
+      }
+      return Optional.empty();
+    }
   }
 
   public List<StoreOfferDto> getActiveOffers(UUID storeUid) {

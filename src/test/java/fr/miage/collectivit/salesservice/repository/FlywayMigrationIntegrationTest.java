@@ -13,7 +13,7 @@ import org.springframework.boot.jdbc.DataSourceBuilder;
 class FlywayMigrationIntegrationTest {
 
   @Test
-  @DisplayName("Should execute V1 to V10 migrations successfully")
+  @DisplayName("Should execute V1 to V13 migrations successfully")
   void shouldExecuteFlywayMigrationSuccessfully() {
     DataSource dataSource =
         DataSourceBuilder.create()
@@ -32,7 +32,7 @@ class FlywayMigrationIntegrationTest {
 
     MigrateResult result = flyway.migrate();
 
-    assertThat(result.migrationsExecuted).isGreaterThanOrEqualTo(12);
-    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("12");
+    assertThat(result.migrationsExecuted).isGreaterThanOrEqualTo(13);
+    assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("13");
   }
 }

@@ -260,7 +260,12 @@ public class ReceiptPdfService {
         (storeSummary.storeName() != null && !storeSummary.storeName().isBlank())
             ? storeSummary.storeName()
             : "Commerce " + storeSummary.storeUid();
-    String storeLabel = "COMMERCE PARTENAIRE : " + safeStoreName.toUpperCase(Locale.FRENCH);
+    String deadlineSuffix =
+        storeSummary.pickupDeadline() != null
+            ? "  —  RETRAIT AVANT LE : " + DATE_FORMATTER.format(storeSummary.pickupDeadline())
+            : "";
+    String storeLabel =
+        "COMMERCE PARTENAIRE : " + safeStoreName.toUpperCase(Locale.FRENCH) + deadlineSuffix;
     PdfPCell storeHeaderCell = new PdfPCell(new Phrase(storeLabel, storeTitleFont));
     storeHeaderCell.setColspan(4);
     storeHeaderCell.setBackgroundColor(STORE_HEADER_BG);

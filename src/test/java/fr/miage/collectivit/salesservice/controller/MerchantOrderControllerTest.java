@@ -1,0 +1,217 @@
+package fr.miage.collectivit.salesservice.controller;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import fr.miage.collectivit.salesservice.client.StoreClient;
+import fr.miage.collectivit.salesservice.dto.MerchantStoreOrderResponse;
+import fr.miage.collectivit.salesservice.dto.OrderPickupNotificationResponse;
+import fr.miage.collectivit.salesservice.dto.ValidateStoreOrderPickupRequest;
+import fr.miage.collectivit.salesservice.exception.GlobalExceptionHandler;
+import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
+import fr.miage.collectivit.salesservice.security.UserRole;
+import fr.miage.collectivit.salesservice.service.MerchantOrderPickupService;
+import fr.miage.collectivit.salesservice.service.OrderPickupNotificationService;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+@ExtendWith(MockitoExtension.class)
+@DisplayName("MerchantOrderController & OrderNotificationController WebMvc Tests (SLE-52)")
+class MerchantOrderControllerTest {
+
+  private static final UUID STORE_UID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final UUID OTHER_STORE = UUID.fromString("99999999-9999-9999-9999-999999999999");
+
+  @Mock private MerchantOrderPickupService merchantOrderPickupService;
+  @Mock private OrderPickupNotificationService notificationService;
+  @Mock private StoreClient storeClient;
+
+  private MockMvc mockMvc;
+  private ObjectMapper objectMapper;
+
+  @BeforeEach
+  void setUp() {
+    mockMvc =
+        MockMvcBuilders.standaloneSetup(
+                new MerchantOrderController(merchantOrderPickupService, storeClient),
+                new OrderNotificationController(notificationService))
+            .setControllerAdvice(new GlobalExceptionHandler())
+            .build();
+
+    objectMapper = new ObjectMapper();
+    objectMapper.registerModule(new JavaTimeModule());
+  }
+
+  private MerchantStoreOrderResponse sampleMerchantOrder(String pickupStatus, Instant deadline) {
+    return new MerchantStoreOrderResponse(
+        UUID.randomUUID(),
+        "CMD-CC-20261207-1000",
+        STORE_UID,
+        "Boulangerie du Centre",
+        "ABC1234",
+        "PAID",
+        pickupStatus,
+        new BigDecimal("4.50"),
+        2,
+        List.of(),
+        Instant.now().minus(10, ChronoUnit.MINUTES),
+        deadline,
+        deadline != null ? Instant.now() : null,
+        null);
+  }
+
+  @Test
+  @DisplayName("GET /v1/sales/stores/{storeUid}/orders should return 200 OK for owning merchant")
+  void shouldListStoreOrdersForOwningMerchant() throws Exception {
+    when(storeClient.getMerchantStoreUids("tok-merchant")).thenReturn(Set.of(STORE_UID));
+    when(merchantOrderPickupService.getStoreOrders(STORE_UID, "PENDING_PREPARATION"))
+        .thenReturn(List.of(sampleMerchantOrder("PENDING_PREPARATION", null)));
+
+    mockMvc
+        .perform(
+            get("/v1/sales/stores/{storeUid}/orders", STORE_UID)
+                .param("status", "PENDING_PREPARATION")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.MERCHANT.name())
+                .requestAttr(JwtAuthInterceptor.ATTR_RAW_TOKEN, "tok-merchant"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].orderReference").value("CMD-CC-20261207-1000"))
+        .andExpect(jsonPath("$[0].pickupStatus").value("PENDING_PREPARATION"));
+  }
+
+  @Test
+  @DisplayName(
+      "GET /v1/sales/stores/{storeUid}/orders should return 403 Forbidden when merchant does not own store")
+  void shouldReturn403WhenMerchantDoesNotOwnStore() throws Exception {
+    when(storeClient.getMerchantStoreUids("tok-merchant")).thenReturn(Set.of(OTHER_STORE));
+
+    mockMvc
+        .perform(
+            get("/v1/sales/stores/{storeUid}/orders", STORE_UID)
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.MERCHANT.name())
+                .requestAttr(JwtAuthInterceptor.ATTR_RAW_TOKEN, "tok-merchant"))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  @DisplayName(
+      "PATCH /v1/sales/stores/{storeUid}/orders/{reference}/ready should validate pickup deadline and return 200 OK")
+  void shouldValidateOrderReadyWithPickupDeadline() throws Exception {
+    Instant deadline = Instant.now().plus(3, ChronoUnit.HOURS);
+    when(storeClient.getMerchantStoreUids("tok-merchant")).thenReturn(Set.of(STORE_UID));
+    when(merchantOrderPickupService.validateStoreOrderReady(
+            eq(STORE_UID), eq("CMD-CC-20261207-1000"), any(Instant.class)))
+        .thenReturn(sampleMerchantOrder("READY_FOR_PICKUP", deadline));
+
+    ValidateStoreOrderPickupRequest req = new ValidateStoreOrderPickupRequest(deadline);
+
+    mockMvc
+        .perform(
+            patch(
+                    "/v1/sales/stores/{storeUid}/orders/{reference}/ready",
+                    STORE_UID,
+                    "CMD-CC-20261207-1000")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(req))
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.MERCHANT.name())
+                .requestAttr(JwtAuthInterceptor.ATTR_RAW_TOKEN, "tok-merchant"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.pickupStatus").value("READY_FOR_PICKUP"))
+        .andExpect(jsonPath("$.pickupDeadline").isNotEmpty());
+  }
+
+  @Test
+  @DisplayName(
+      "PATCH /v1/sales/stores/{storeUid}/orders/{reference}/ready should return 400 Bad Request when pickupDeadline is null")
+  void shouldReturn400WhenPickupDeadlineMissing() throws Exception {
+    mockMvc
+        .perform(
+            patch(
+                    "/v1/sales/stores/{storeUid}/orders/{reference}/ready",
+                    STORE_UID,
+                    "CMD-CC-20261207-1000")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.MERCHANT.name())
+                .requestAttr(JwtAuthInterceptor.ATTR_RAW_TOKEN, "tok-merchant"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("Validation Failed"));
+  }
+
+  @Test
+  @DisplayName(
+      "PATCH /v1/sales/stores/{storeUid}/orders/{reference}/pickup should mark order picked up for ADMIN")
+  void shouldMarkOrderPickedUpForAdmin() throws Exception {
+    when(merchantOrderPickupService.markStoreOrderPickedUp(STORE_UID, "CMD-CC-20261207-1000"))
+        .thenReturn(sampleMerchantOrder("PICKED_UP", Instant.now().plus(1, ChronoUnit.HOURS)));
+
+    mockMvc
+        .perform(
+            patch(
+                    "/v1/sales/stores/{storeUid}/orders/{reference}/pickup",
+                    STORE_UID,
+                    "CMD-CC-20261207-1000")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.ADMIN.name()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.pickupStatus").value("PICKED_UP"));
+  }
+
+  @Test
+  @DisplayName(
+      "Customer notification endpoints should list and mark notifications as read for caller")
+  void shouldHandleCustomerNotifications() throws Exception {
+    UUID notifUid = UUID.randomUUID();
+    OrderPickupNotificationResponse notif =
+        new OrderPickupNotificationResponse(
+            notifUid,
+            "CMD-CC-20261207-1000",
+            STORE_UID,
+            "Boulangerie du Centre",
+            "ORDER_READY",
+            "Commande prête !",
+            "À retirer avant 19h00",
+            Instant.now().plus(2, ChronoUnit.HOURS),
+            false,
+            null,
+            Instant.now());
+
+    when(notificationService.getCustomerNotifications("cust-1")).thenReturn(List.of(notif));
+
+    mockMvc
+        .perform(
+            get("/v1/sales/orders/notifications")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ID, "cust-1"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].uid").value(notifUid.toString()))
+        .andExpect(jsonPath("$[0].read").value(false));
+
+    mockMvc
+        .perform(
+            post("/v1/sales/orders/notifications/read-all")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ID, "cust-1"))
+        .andExpect(status().isOk());
+
+    verify(notificationService).markAllNotificationsRead("cust-1");
+  }
+}
