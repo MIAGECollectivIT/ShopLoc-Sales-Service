@@ -440,7 +440,13 @@ public class OrderProcessingService implements ManageOrdersUseCase {
     }
     Map<Long, Map<UUID, OrderStorePickup>> pickupsByOrder = loadPickupsForOrders(orders);
     return orders.stream()
-        .map(o -> mapToResponse(o, pickupsByOrder.getOrDefault(o.getId(), Map.of())))
+        .map(
+            o ->
+                mapToResponse(
+                    o,
+                    o.getId() != null
+                        ? pickupsByOrder.getOrDefault(o.getId(), Map.of())
+                        : Map.of()))
         .toList();
   }
 
@@ -466,7 +472,13 @@ public class OrderProcessingService implements ManageOrdersUseCase {
     Map<Long, Map<UUID, OrderStorePickup>> pickupsByOrder = loadPickupsForOrders(orders.content());
     List<OrderDetails> mapped =
         orders.content().stream()
-            .map(o -> mapToResponse(o, pickupsByOrder.getOrDefault(o.getId(), Map.of())))
+            .map(
+                o ->
+                    mapToResponse(
+                        o,
+                        o.getId() != null
+                            ? pickupsByOrder.getOrDefault(o.getId(), Map.of())
+                            : Map.of()))
             .toList();
     return new DomainPage<>(
         mapped,
@@ -788,7 +800,9 @@ public class OrderProcessingService implements ManageOrdersUseCase {
 
       String storeName = storeNamesMap.getOrDefault(storeUid, "Commerce " + storeUid);
       OrderStorePickup pickup =
-          storePickupsByStoreUid != null ? storePickupsByStoreUid.get(storeUid) : null;
+          (storePickupsByStoreUid != null && storeUid != null)
+              ? storePickupsByStoreUid.get(storeUid)
+              : null;
       String pickupStatus = MerchantStoreOrderMapper.resolveEffectivePickupStatus(order, pickup);
       Instant pickedUpAt =
           pickup != null

@@ -633,4 +633,39 @@ class OrderProcessingServiceTest {
     verify(storeClient).updateStock(STORE_UID_1, PRODUCT_UID_1, 3);
     verify(orderRepository).saveAll(List.of(staleOrder));
   }
+
+  @Test
+  @DisplayName("getOrders should not throw NPE when an order item has null storeUid")
+  void shouldListOrdersWhenItemHasNullStoreUid() {
+    OrderItem item =
+        OrderItem.builder()
+            .uid(UUID.randomUUID())
+            .storeUid(null)
+            .storeName("Legacy Store")
+            .productUid(PRODUCT_UID_1)
+            .productName("Pain")
+            .quantity(1)
+            .unitPrice(new BigDecimal("2.50"))
+            .totalPrice(new BigDecimal("2.50"))
+            .build();
+    Order order =
+        Order.builder()
+            .id(1L)
+            .uid(UUID.randomUUID())
+            .orderReference("CMD-CC-LEGACY-1")
+            .customerId("cust-1")
+            .totalAmount(new BigDecimal("2.50"))
+            .currency("EUR")
+            .status(OrderStatus.PAID)
+            .items(List.of(item))
+            .build();
+
+    when(orderRepository.findByCustomerIdOrderByCreatedAtDesc("cust-1")).thenReturn(List.of(order));
+
+    List<OrderDetails> result = orderProcessingService.getOrders("cust-1", "CLIENT");
+
+    assertThat(result).hasSize(1);
+    assertThat(result.getFirst().storeSummaries()).hasSize(1);
+    assertThat(result.getFirst().storeSummaries().getFirst().storeUid()).isNull();
+  }
 }
