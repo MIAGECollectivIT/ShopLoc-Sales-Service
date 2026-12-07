@@ -31,6 +31,11 @@ public class PaymentTransaction {
   private String userId;
   private Instant createdAt;
 
+  public Money money() {
+    String curr = this.currency != null ? this.currency : Money.DEFAULT_CURRENCY;
+    return new Money(this.amount != null ? this.amount : BigDecimal.ZERO, curr);
+  }
+
   public boolean isApprovedUnderRg001() {
     return RG001_APPROVED_STATUS.equals(this.status);
   }

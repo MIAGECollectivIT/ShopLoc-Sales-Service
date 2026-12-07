@@ -60,6 +60,16 @@ public class Order {
     return uids;
   }
 
+  public Money totalMoney() {
+    String curr = this.currency != null ? this.currency : Money.DEFAULT_CURRENCY;
+    return new Money(this.totalAmount != null ? this.totalAmount : BigDecimal.ZERO, curr);
+  }
+
+  public Money discountMoney() {
+    String curr = this.currency != null ? this.currency : Money.DEFAULT_CURRENCY;
+    return new Money(this.discountAmount != null ? this.discountAmount : BigDecimal.ZERO, curr);
+  }
+
   public boolean isTerminal() {
     return this.status == OrderStatus.CANCELLED || this.status == OrderStatus.COMPLETED;
   }

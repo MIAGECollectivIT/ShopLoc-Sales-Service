@@ -16,6 +16,7 @@ import fr.miage.collectivit.salesservice.domain.model.OfferEvaluation.OfferItemI
 import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderItem;
 import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
+import fr.miage.collectivit.salesservice.domain.model.OrderItinerary;
 import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
 import fr.miage.collectivit.salesservice.domain.model.OrderStorePickup;
 import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
@@ -29,7 +30,9 @@ import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort
 import fr.miage.collectivit.salesservice.domain.port.out.OrderPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderStorePickupPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.PaymentTransactionPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.ReceiptGatewayPort;
 import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort.ItineraryRequest;
 import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import fr.miage.collectivit.salesservice.domain.port.out.WalletTransactionPersistencePort;
 import java.math.BigDecimal;
@@ -72,6 +75,8 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   public static final Duration DEFAULT_LOCK_DURATION = Duration.ofMinutes(30);
   private static final int SINGLE_ITEM_COUNT = 1;
   private static final String ROLE_ADMIN = "ADMIN";
+  private static final String ROLE_CLIENT = "CLIENT";
+  private static final String ROLE_MERCHANT = "MERCHANT";
 
   private final OrderPersistencePort orderRepository;
   private final StoreGatewayPort storeClient;
@@ -83,6 +88,7 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   private LoyaltyHoldPort loyaltyHoldClient;
   private final OrderStorePickupPersistencePort orderStorePickupRepository;
   private final AppliedOfferCodecPort appliedOfferCodec;
+  private ReceiptGatewayPort receiptGatewayPort;
 
   public OrderProcessingService(
       OrderPersistencePort orderRepository,
@@ -125,6 +131,10 @@ public class OrderProcessingService implements ManageOrdersUseCase {
     this.loyaltyHoldClient = loyaltyHoldClient;
     this.orderStorePickupRepository = orderStorePickupRepository;
     this.appliedOfferCodec = appliedOfferCodec;
+  }
+
+  public void setReceiptGatewayPort(ReceiptGatewayPort receiptGatewayPort) {
+    this.receiptGatewayPort = receiptGatewayPort;
   }
 
   @Override
@@ -1037,6 +1047,170 @@ public class OrderProcessingService implements ManageOrdersUseCase {
           }
         });
     return breakdowns;
+  }
+
+  @Override
+  public OrderDetails getOrderByReferenceForCaller(String identifier, CallerContext caller) {
+    OrderDetails order = getOrderByReference(identifier);
+    verifyOrderReadAccess(order, caller);
+    return order;
+  }
+
+  @Override
+  public OrderItinerary getOrderItinerary(
+      String reference, ItineraryCommand command, CallerContext caller) {
+    OrderDetails order = getOrderByReferenceForCaller(reference, caller);
+    if (order.storeSummaries() == null || order.storeSummaries().isEmpty()) {
+      throw new IllegalArgumentException("Aucun commerce associé à cette commande.");
+    }
+    List<UUID> storeUids =
+        order.storeSummaries().stream()
+            .map(OrderStoreSummary::storeUid)
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList();
+    if (storeUids.isEmpty()) {
+      throw new IllegalArgumentException(
+          "Aucun identifiant de commerce valide (storeUid) n'est associé à cette commande.");
+    }
+    String mode =
+        (command != null && command.transportMode() != null) ? command.transportMode() : "DRIVING";
+    ItineraryRequest req =
+        new ItineraryRequest(
+            storeUids,
+            command != null ? command.originLatitude() : null,
+            command != null ? command.originLongitude() : null,
+            command != null ? command.originAddress() : null,
+            mode,
+            command != null ? command.departureTime() : null);
+    return storeClient.optimizeItinerary(req);
+  }
+
+  @Override
+  public OrderDetails updateOrderStatus(String reference, String newStatus, CallerContext caller) {
+    OrderDetails existingOrder = getOrderByReferenceForCaller(reference, caller);
+    String callerRole = caller != null ? caller.role() : null;
+
+    boolean isPaidTransition = OrderStatus.PAID.name().equalsIgnoreCase(newStatus);
+    if (ROLE_CLIENT.equalsIgnoreCase(callerRole)) {
+      boolean isAllowedStatus =
+          isPaidTransition || OrderStatus.CANCELLED.name().equalsIgnoreCase(newStatus);
+      if (!isAllowedStatus) {
+        throw new ForbiddenException(
+            "Access denied: clients are only permitted to pay or cancel their own pending orders");
+      }
+      if (!OrderStatus.PENDING_PAYMENT.name().equalsIgnoreCase(existingOrder.status())) {
+        throw new ForbiddenException(
+            "Access denied: clients can only cancel orders in PENDING_PAYMENT status");
+      }
+    }
+    if (isPaidTransition
+        && (ROLE_CLIENT.equalsIgnoreCase(callerRole)
+            || ROLE_MERCHANT.equalsIgnoreCase(callerRole))) {
+      verifyOrderPaymentSettled(reference);
+    }
+
+    return updateOrderStatus(reference, newStatus);
+  }
+
+  @Override
+  public ReceiptDocument downloadOrderReceipt(String identifier, CallerContext caller) {
+    OrderDetails order = getOrderByReference(identifier);
+    verifyReceiptDownloadAccess(order, caller);
+    if (receiptGatewayPort == null) {
+      throw new IllegalStateException("Receipt service is not configured");
+    }
+    byte[] pdfBytes = receiptGatewayPort.generateReceiptPdf(order);
+    boolean isCompleted = OrderStatus.COMPLETED.name().equalsIgnoreCase(order.status());
+    String prefix = isCompleted ? "facture-" : "bon-de-retrait-";
+    return new ReceiptDocument(pdfBytes, prefix + order.orderReference() + ".pdf");
+  }
+
+  @Override
+  public ResendReceiptResult resendOrderReceipt(String identifier, CallerContext caller) {
+    OrderDetails order = getOrderByReference(identifier);
+    verifyReceiptDownloadAccess(order, caller);
+    if (receiptGatewayPort == null) {
+      throw new IllegalStateException("Receipt service is not configured");
+    }
+    boolean sent = receiptGatewayPort.resendReceiptEmail(identifier);
+    return new ResendReceiptResult(sent, order.orderReference());
+  }
+
+  private void verifyReceiptDownloadAccess(OrderDetails order, CallerContext caller) {
+    String role = caller != null ? caller.role() : null;
+    String userId = caller != null ? caller.userId() : null;
+    boolean isAllowedStatus =
+        OrderStatus.PAID.name().equalsIgnoreCase(order.status())
+            || OrderStatus.COMPLETED.name().equalsIgnoreCase(order.status());
+    if (!isAllowedStatus) {
+      throw new IllegalStateException(
+          "Impossible de générer le bon de retrait : la commande n'a pas encore été réglée (statut actuel : "
+              + order.status()
+              + ")");
+    }
+    if (ROLE_ADMIN.equalsIgnoreCase(role)) {
+      return;
+    }
+    if (userId != null && userId.equals(order.customerId())) {
+      return;
+    }
+    throw new ForbiddenException(
+        "Accès refusé : vous ne pouvez télécharger la preuve d'achat que pour vos propres commandes");
+  }
+
+  private void verifyOrderReadAccess(OrderDetails order, CallerContext caller) {
+    String role = caller != null ? caller.role() : null;
+    String userId = caller != null ? caller.userId() : null;
+    String rawToken = caller != null ? caller.rawBearerToken() : null;
+    if (ROLE_ADMIN.equalsIgnoreCase(role)) {
+      return;
+    }
+    if (order != null && userId != null && userId.equals(order.customerId())) {
+      return;
+    }
+    if (ROLE_MERCHANT.equalsIgnoreCase(role)) {
+      verifyMerchantOwnsOrderStore(order, rawToken);
+      return;
+    }
+    if (ROLE_CLIENT.equalsIgnoreCase(role)) {
+      throw new ForbiddenException("Access denied: you can only consult your own orders");
+    }
+    throw new ForbiddenException("Access denied: you do not have permission to view this order");
+  }
+
+  @Override
+  public boolean hasCustomerPurchasedInStore(
+      String targetUserId, UUID storeUid, CallerContext caller) {
+    verifySelfOrPrivileged(targetUserId, caller);
+    if (caller != null && ROLE_MERCHANT.equalsIgnoreCase(caller.role())) {
+      Set<UUID> merchantStoreUids = storeClient.getMerchantStoreUids(caller.rawBearerToken());
+      if (!merchantStoreUids.contains(storeUid)) {
+        throw new ForbiddenException(
+            "Access denied: merchants can only check purchases for their own stores");
+      }
+    }
+    return hasCustomerPurchasedInStore(targetUserId, storeUid);
+  }
+
+  @Override
+  public List<UUID> getCustomerPurchasedStoreUids(String targetUserId, CallerContext caller) {
+    verifySelfOrPrivileged(targetUserId, caller);
+    List<UUID> purchasedStores = getCustomerPurchasedStoreUids(targetUserId);
+    if (caller != null && ROLE_MERCHANT.equalsIgnoreCase(caller.role())) {
+      Set<UUID> merchantStoreUids = storeClient.getMerchantStoreUids(caller.rawBearerToken());
+      return purchasedStores.stream().filter(merchantStoreUids::contains).toList();
+    }
+    return purchasedStores;
+  }
+
+  private void verifySelfOrPrivileged(String targetUserId, CallerContext caller) {
+    String callerRole = caller != null ? caller.role() : null;
+    String callerUserId = caller != null ? caller.userId() : null;
+    if (ROLE_CLIENT.equalsIgnoreCase(callerRole)
+        && (callerUserId == null || !callerUserId.equals(targetUserId))) {
+      throw new ForbiddenException("Access denied: clients can only query their own purchases");
+    }
   }
 
   private record ReservedItem(UUID storeUid, UUID productUid, int quantity) {}

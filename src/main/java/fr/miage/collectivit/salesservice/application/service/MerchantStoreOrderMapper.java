@@ -1,5 +1,6 @@
 package fr.miage.collectivit.salesservice.application.service;
 
+import fr.miage.collectivit.salesservice.domain.model.Money;
 import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderItem;
 import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
@@ -65,12 +66,13 @@ public final class MerchantStoreOrderMapper {
     }
 
     List<StoreOrderItem> itemDtos = new ArrayList<>(storeItems.size());
-    BigDecimal subtotal = BigDecimal.ZERO;
+    String curr = order.getCurrency() != null ? order.getCurrency() : Money.DEFAULT_CURRENCY;
+    Money subtotal = Money.zero(curr);
     int itemCount = 0;
 
     for (OrderItem item : storeItems) {
       StoreOrderItem dto = mapOrderItem(item);
-      subtotal = subtotal.add(dto.totalPrice());
+      subtotal = subtotal.add(new Money(dto.totalPrice(), curr));
       itemCount += dto.quantity();
       itemDtos.add(dto);
     }
@@ -87,7 +89,7 @@ public final class MerchantStoreOrderMapper {
         order.getClientCode(),
         order.getStatus().name(),
         effectivePickupStatus,
-        subtotal,
+        subtotal.amount(),
         itemCount,
         itemDtos,
         order.getCreatedAt(),

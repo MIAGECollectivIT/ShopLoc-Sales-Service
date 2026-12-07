@@ -21,6 +21,7 @@ import fr.miage.collectivit.salesservice.domain.port.out.OrderPickupNotification
 import fr.miage.collectivit.salesservice.domain.port.out.OrderStorePickupPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.PaymentTransactionPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.PhysicalSaleTransactionPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.ReceiptGatewayPort;
 import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import fr.miage.collectivit.salesservice.domain.port.out.WalletPersistencePort;
@@ -115,17 +116,21 @@ public class ApplicationServiceConfig {
       @Autowired(required = false) OfferEvaluationService offerEvaluationService,
       @Autowired(required = false) LoyaltyHoldPort loyaltyHoldClient,
       @Autowired(required = false) OrderStorePickupPersistencePort orderStorePickupRepository,
-      @Autowired(required = false) AppliedOfferCodecPort appliedOfferCodec) {
-    return new OrderProcessingService(
-        orderRepository,
-        storeClient,
-        applicationEventPublisher,
-        paymentTransactionRepository,
-        walletTransactionRepository,
-        transactionPort,
-        offerEvaluationService,
-        loyaltyHoldClient,
-        orderStorePickupRepository,
-        appliedOfferCodec);
+      @Autowired(required = false) AppliedOfferCodecPort appliedOfferCodec,
+      @Autowired(required = false) ReceiptGatewayPort receiptGatewayPort) {
+    OrderProcessingService service =
+        new OrderProcessingService(
+            orderRepository,
+            storeClient,
+            applicationEventPublisher,
+            paymentTransactionRepository,
+            walletTransactionRepository,
+            transactionPort,
+            offerEvaluationService,
+            loyaltyHoldClient,
+            orderStorePickupRepository,
+            appliedOfferCodec);
+    service.setReceiptGatewayPort(receiptGatewayPort);
+    return service;
   }
 }

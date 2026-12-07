@@ -6,6 +6,7 @@ import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
 import fr.miage.collectivit.salesservice.domain.model.OfferEvaluation;
 import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
+import fr.miage.collectivit.salesservice.domain.model.OrderItinerary;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -41,7 +42,11 @@ public interface ManageOrdersUseCase {
 
   boolean hasCustomerPurchasedInStore(String userId, UUID storeUid);
 
+  boolean hasCustomerPurchasedInStore(String targetUserId, UUID storeUid, CallerContext caller);
+
   List<UUID> getCustomerPurchasedStoreUids(String userId);
+
+  List<UUID> getCustomerPurchasedStoreUids(String targetUserId, CallerContext caller);
 
   Optional<Order> resolveDomainOrder(String identifier);
 
@@ -50,6 +55,34 @@ public interface ManageOrdersUseCase {
   void markReceiptSent(String orderReference);
 
   void expirePendingOrders();
+
+  OrderDetails getOrderByReferenceForCaller(String identifier, CallerContext caller);
+
+  OrderItinerary getOrderItinerary(
+      String reference, ItineraryCommand command, CallerContext caller);
+
+  OrderDetails updateOrderStatus(String reference, String newStatus, CallerContext caller);
+
+  ReceiptDocument downloadOrderReceipt(String identifier, CallerContext caller);
+
+  ResendReceiptResult resendOrderReceipt(String identifier, CallerContext caller);
+
+  record CallerContext(String role, String userId, String rawBearerToken) {
+    public CallerContext(String role, String userId) {
+      this(role, userId, null);
+    }
+  }
+
+  record ItineraryCommand(
+      Double originLatitude,
+      Double originLongitude,
+      String originAddress,
+      String transportMode,
+      Instant departureTime) {}
+
+  record ReceiptDocument(byte[] pdfBytes, String filename) {}
+
+  record ResendReceiptResult(boolean success, String orderReference) {}
 
   record CreateOrderCommand(List<OrderItemCommand> items, String customerEmail) {}
 
