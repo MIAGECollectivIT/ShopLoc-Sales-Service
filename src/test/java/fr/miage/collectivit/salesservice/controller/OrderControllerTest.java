@@ -15,6 +15,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
+import fr.miage.collectivit.salesservice.domain.model.OfferEvaluation;
 import fr.miage.collectivit.salesservice.domain.model.OrderItinerary;
 import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase;
@@ -971,5 +972,167 @@ class OrderControllerTest {
         r.totalPointsCost(),
         r.discountAmount(),
         List.of());
+  }
+
+  @Test
+  @DisplayName(
+      "PATCH /v1/sales/orders/{ref}/status should return 403 when MERCHANT customer attempts to mark personal pending order COMPLETED")
+  void shouldDenyMerchantCustomerCompletingPersonalPendingOrderWithoutPayment() throws Exception {
+    String ref = "CMD-CC-20261207-BYPASS";
+
+    when(orderProcessingService.updateOrderStatus(
+            eq(ref),
+            eq("COMPLETED"),
+            eq(new CallerContext(UserRole.MERCHANT.name(), "merchant-buyer-1", "merchant-jwt"))))
+        .thenThrow(
+            new ForbiddenException(
+                "Access denied: merchants can only access orders containing their own stores"));
+
+    mockMvc
+        .perform(
+            patch("/v1/sales/orders/" + ref + "/status")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.MERCHANT.name())
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ID, "merchant-buyer-1")
+                .requestAttr(JwtAuthInterceptor.ATTR_RAW_TOKEN, "merchant-jwt")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(new UpdateOrderStatusRequest("COMPLETED"))))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  @DisplayName(
+      "PATCH /v1/sales/orders/{ref}/status should return 403 when MERCHANT customer tries to cancel already PAID personal order")
+  void shouldDenyMerchantCustomerCancellingPaidPersonalOrder() throws Exception {
+    String ref = "CMD-CC-20261207-PAID";
+
+    when(orderProcessingService.updateOrderStatus(
+            eq(ref),
+            eq("CANCELLED"),
+            eq(new CallerContext(UserRole.MERCHANT.name(), "merchant-buyer-1", "merchant-jwt"))))
+        .thenThrow(
+            new ForbiddenException(
+                "Access denied: merchants can only access orders containing their own stores"));
+
+    mockMvc
+        .perform(
+            patch("/v1/sales/orders/" + ref + "/status")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.MERCHANT.name())
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ID, "merchant-buyer-1")
+                .requestAttr(JwtAuthInterceptor.ATTR_RAW_TOKEN, "merchant-jwt")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(new UpdateOrderStatusRequest("CANCELLED"))))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  @DisplayName(
+      "PATCH /v1/sales/orders/{ref}/status should return 403 when MERCHANT store owner tries to complete PENDING_PAYMENT order")
+  void shouldDenyMerchantSellerCompletingUnpaidOrder() throws Exception {
+    String ref = "CMD-CC-20261207-UNPAID";
+
+    when(orderProcessingService.updateOrderStatus(
+            eq(ref),
+            eq("COMPLETED"),
+            eq(new CallerContext(UserRole.MERCHANT.name(), "merchant-seller-1", "seller-jwt"))))
+        .thenThrow(
+            new ForbiddenException(
+                "Access denied: only PAID orders can be transitioned to COMPLETED"));
+
+    mockMvc
+        .perform(
+            patch("/v1/sales/orders/" + ref + "/status")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.MERCHANT.name())
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ID, "merchant-seller-1")
+                .requestAttr(JwtAuthInterceptor.ATTR_RAW_TOKEN, "seller-jwt")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(new UpdateOrderStatusRequest("COMPLETED"))))
+        .andExpect(status().isForbidden())
+        .andExpect(
+            jsonPath("$.message")
+                .value(
+                    org.hamcrest.Matchers.containsString(
+                        "only PAID orders can be transitioned to COMPLETED")));
+  }
+
+  @Test
+  @DisplayName(
+      "PATCH /v1/sales/orders/{ref}/status should allow MERCHANT customer to pay their own PENDING_PAYMENT order")
+  void shouldAllowMerchantCustomerToPayPersonalPendingOrder() throws Exception {
+    String ref = "CMD-CC-20261207-SELF-PAY";
+    OrderResponse paidOrder =
+        new OrderResponse(
+            UUID.randomUUID(),
+            ref,
+            "merchant-buyer-1",
+            "merchant@test.fr",
+            "CLI-M01",
+            new BigDecimal("15.00"),
+            "EUR",
+            "PAID",
+            Instant.now().plusSeconds(1800),
+            Instant.now(),
+            List.of(),
+            List.of());
+
+    when(orderProcessingService.updateOrderStatus(
+            eq(ref),
+            eq("PAID"),
+            eq(new CallerContext(UserRole.MERCHANT.name(), "merchant-buyer-1", "merchant-jwt"))))
+        .thenReturn(toDetails(paidOrder));
+
+    mockMvc
+        .perform(
+            patch("/v1/sales/orders/" + ref + "/status")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.MERCHANT.name())
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ID, "merchant-buyer-1")
+                .requestAttr(JwtAuthInterceptor.ATTR_RAW_TOKEN, "merchant-jwt")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new UpdateOrderStatusRequest("PAID"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("PAID"));
+  }
+
+  @Test
+  @DisplayName("POST /v1/sales/orders/preview should forward caller raw JWT token")
+  void shouldForwardCallerTokenOnPreviewOrder() throws Exception {
+    UUID storeUid = UUID.randomUUID();
+    UUID productUid = UUID.randomUUID();
+    CreateOrderRequest previewRequest =
+        new CreateOrderRequest(
+            List.of(
+                new CreateOrderItemRequest(
+                    storeUid, "Boulangerie", productUid, "Pain", new BigDecimal("5.00"), 2)),
+            null,
+            null);
+
+    OfferEvaluation result =
+        new OfferEvaluation(
+            new BigDecimal("10.00"),
+            new BigDecimal("2.00"),
+            new BigDecimal("8.00"),
+            true,
+            List.of(),
+            List.of());
+
+    when(orderProcessingService.previewOrder(any(), eq("user-vfp"), eq("caller-raw-jwt")))
+        .thenReturn(result);
+
+    mockMvc
+        .perform(
+            post("/v1/sales/orders/preview")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.CLIENT.name())
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ID, "user-vfp")
+                .requestAttr(JwtAuthInterceptor.ATTR_RAW_TOKEN, "caller-raw-jwt")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(previewRequest)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.customerIsVfp").value(true))
+        .andExpect(jsonPath("$.finalTotal").value(8.00));
+
+    org.mockito.Mockito.verify(orderProcessingService)
+        .previewOrder(any(), eq("user-vfp"), eq("caller-raw-jwt"));
   }
 }

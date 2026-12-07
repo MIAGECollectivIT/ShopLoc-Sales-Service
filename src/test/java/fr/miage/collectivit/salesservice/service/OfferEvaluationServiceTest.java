@@ -239,4 +239,44 @@ class OfferEvaluationServiceTest {
     assertThat(result.appliedOffers().get(0).targetProductUid()).isEqualTo(steakUid);
     assertThat(result.appliedOffers().get(0).targetProductName()).isEqualTo("Steak haché");
   }
+
+  @Test
+  @DisplayName("Forwards caller Bearer token to LoyaltyRateClient for VFP_ONLY offers")
+  void forwardsCallerTokenForVfpOffer() {
+    UUID storeUid = UUID.randomUUID();
+    UUID productUid = UUID.randomUUID();
+
+    OfferItemInput item =
+        new OfferItemInput(storeUid, "Épicerie", productUid, new BigDecimal("20.00"), 1);
+
+    StoreOffer vfpOffer =
+        new StoreOffer(
+            UUID.randomUUID(),
+            storeUid,
+            "-5€ VFP",
+            null,
+            "FIXED_DISCOUNT",
+            new BigDecimal("5.00"),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "VFP_ONLY",
+            true,
+            null,
+            null);
+
+    when(storeClient.getActiveOffers(storeUid)).thenReturn(List.of(vfpOffer));
+    when(loyaltyRateClient.isUserVfp("user-vfp", "raw-caller-jwt")).thenReturn(true);
+
+    OfferEvaluation result =
+        offerEvaluationService.evaluate(List.of(item), "user-vfp", "raw-caller-jwt");
+
+    assertThat(result.customerIsVfp()).isTrue();
+    assertThat(result.totalDiscount()).isEqualByComparingTo("5.00");
+    assertThat(result.finalTotal()).isEqualByComparingTo("15.00");
+  }
 }

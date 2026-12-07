@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
@@ -97,12 +98,21 @@ public class LoyaltyRateClient {
   }
 
   public boolean isUserVfp(String userId) {
+    return isUserVfp(userId, null);
+  }
+
+  public boolean isUserVfp(String userId, String callerBearerToken) {
     if (userId == null || userId.isBlank()) {
       return false;
     }
     try {
-      Map<?, ?> response = fetchVfpStatus(userId.trim());
+      Map<?, ?> response = fetchVfpStatus(userId.trim(), callerBearerToken);
       return response != null && Boolean.TRUE.equals(response.get("isVfp"));
+    } catch (HttpClientErrorException.NotFound ex) {
+      if (log.isDebugEnabled()) {
+        log.debug("No VFP status record found for user {} in Loyalty Service.", userId);
+      }
+      return false;
     } catch (RestClientException ex) {
       if (log.isWarnEnabled()) {
         log.warn(
@@ -114,16 +124,22 @@ public class LoyaltyRateClient {
     }
   }
 
-  private Map<?, ?> fetchVfpStatus(String userId) {
+  private Map<?, ?> fetchVfpStatus(String userId, String callerBearerToken) {
     var requestBuilder = restClient.get().uri("/v1/loyalty/users/{userId}/vfp-status", userId);
-    String token =
-        serviceTokenProvider != null ? serviceTokenProvider.generateServiceToken() : null;
+    String token = resolveVfpBearerToken(callerBearerToken);
     if (token != null && !token.isBlank()) {
       requestBuilder.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
     }
-    return requestBuilder
-        .retrieve()
-        .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {})
-        .body(Map.class);
+    return requestBuilder.retrieve().body(Map.class);
+  }
+
+  private String resolveVfpBearerToken(String callerBearerToken) {
+    if (callerBearerToken != null && !callerBearerToken.isBlank()) {
+      String trimmed = callerBearerToken.trim();
+      return trimmed.regionMatches(true, 0, "Bearer ", 0, 7)
+          ? trimmed.substring(7).trim()
+          : trimmed;
+    }
+    return serviceTokenProvider != null ? serviceTokenProvider.generateServiceToken() : null;
   }
 }

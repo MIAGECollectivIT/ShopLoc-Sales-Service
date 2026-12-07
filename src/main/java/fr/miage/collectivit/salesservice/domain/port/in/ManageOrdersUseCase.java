@@ -19,6 +19,9 @@ public interface ManageOrdersUseCase {
 
   OfferEvaluation previewOrder(CreateOrderCommand command, String customerId);
 
+  OfferEvaluation previewOrder(
+      CreateOrderCommand command, String customerId, String callerBearerToken);
+
   OrderDetails createOrder(CreateOrderCommand command, String customerId, String customerEmail);
 
   OrderDetails createOrder(
@@ -26,6 +29,11 @@ public interface ManageOrdersUseCase {
       String customerId,
       String customerEmail,
       String authenticatedClientCode);
+
+  OrderDetails createOrder(CreateOrderCommand command, CustomerContext customer);
+
+  record CustomerContext(
+      String customerId, String customerEmail, String clientCode, String bearerToken) {}
 
   List<OrderDetails> getOrders(String callerUserId, String callerRole);
 

@@ -6,6 +6,7 @@ import fr.miage.collectivit.salesservice.domain.model.OrderItinerary;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.CallerContext;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.CreateOrderCommand;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.CustomerContext;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.ItineraryCommand;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderDetails;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderItemCommand;
@@ -85,9 +86,14 @@ public class OrderController {
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
     String userEmail = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_EMAIL);
     String clientCode = (String) request.getAttribute(JwtAuthInterceptor.ATTR_CLIENT_CODE);
+    String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
 
     OrderDetails details =
-        orderProcessingService.createOrder(toCommand(requestDto), userId, userEmail, clientCode);
+        (rawToken != null && !rawToken.isBlank())
+            ? orderProcessingService.createOrder(
+                toCommand(requestDto), new CustomerContext(userId, userEmail, clientCode, rawToken))
+            : orderProcessingService.createOrder(
+                toCommand(requestDto), userId, userEmail, clientCode);
     return ResponseEntity.status(HttpStatus.CREATED).body(OrderResponse.fromDomain(details));
   }
 
@@ -100,9 +106,12 @@ public class OrderController {
   public ResponseEntity<OfferEvaluationResult> previewOrder(
       @Valid @RequestBody CreateOrderRequest requestDto, HttpServletRequest request) {
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
-    return ResponseEntity.ok(
-        OfferEvaluationResult.fromDomain(
-            orderProcessingService.previewOrder(toCommand(requestDto), userId)));
+    String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
+    var preview =
+        (rawToken != null && !rawToken.isBlank())
+            ? orderProcessingService.previewOrder(toCommand(requestDto), userId, rawToken)
+            : orderProcessingService.previewOrder(toCommand(requestDto), userId);
+    return ResponseEntity.ok(OfferEvaluationResult.fromDomain(preview));
   }
 
   private static CreateOrderCommand toCommand(CreateOrderRequest requestDto) {

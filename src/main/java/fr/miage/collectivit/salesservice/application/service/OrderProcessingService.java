@@ -21,6 +21,7 @@ import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
 import fr.miage.collectivit.salesservice.domain.model.OrderStorePickup;
 import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.CustomerContext;
 import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
 import fr.miage.collectivit.salesservice.domain.port.out.AppliedOfferCodecPort;
 import fr.miage.collectivit.salesservice.domain.port.out.LoyaltyHoldPort;
@@ -139,6 +140,12 @@ public class OrderProcessingService implements ManageOrdersUseCase {
 
   @Override
   public OfferEvaluation previewOrder(CreateOrderCommand request, String customerId) {
+    return previewOrder(request, customerId, null);
+  }
+
+  @Override
+  public OfferEvaluation previewOrder(
+      CreateOrderCommand request, String customerId, String callerBearerToken) {
     if (request == null || request.items() == null || request.items().isEmpty()) {
       return new OfferEvaluation(
           BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, List.of(), List.of());
@@ -158,13 +165,27 @@ public class OrderProcessingService implements ManageOrdersUseCase {
               .reduce(BigDecimal.ZERO, BigDecimal::add);
       return new OfferEvaluation(total, BigDecimal.ZERO, total, false, List.of(), List.of());
     }
-    return offerEvaluationService.evaluate(toOfferInputs(productItems), customerId);
+    return (callerBearerToken != null && !callerBearerToken.isBlank())
+        ? offerEvaluationService.evaluate(
+            toOfferInputs(productItems), customerId, callerBearerToken)
+        : offerEvaluationService.evaluate(toOfferInputs(productItems), customerId);
+  }
+
+  private OfferEvaluation evaluateOrderOffers(
+      List<OrderItemCommand> productItems, String customerId, String callerBearerToken) {
+    if (offerEvaluationService == null || productItems.isEmpty()) {
+      return null;
+    }
+    return (callerBearerToken != null && !callerBearerToken.isBlank())
+        ? offerEvaluationService.evaluate(
+            toOfferInputs(productItems), customerId, callerBearerToken)
+        : offerEvaluationService.evaluate(toOfferInputs(productItems), customerId);
   }
 
   @Override
   public OrderDetails createOrder(
       CreateOrderCommand request, String customerId, String customerEmail) {
-    return createOrder(request, customerId, customerEmail, null);
+    return createOrder(request, new CustomerContext(customerId, customerEmail, null, null));
   }
 
   @Override
@@ -173,6 +194,16 @@ public class OrderProcessingService implements ManageOrdersUseCase {
       String customerId,
       String customerEmail,
       String authenticatedClientCode) {
+    return createOrder(
+        request, new CustomerContext(customerId, customerEmail, authenticatedClientCode, null));
+  }
+
+  @Override
+  public OrderDetails createOrder(CreateOrderCommand request, CustomerContext customer) {
+    String customerId = customer != null ? customer.customerId() : null;
+    String customerEmail = customer != null ? customer.customerEmail() : null;
+    String authenticatedClientCode = customer != null ? customer.clientCode() : null;
+    String callerBearerToken = customer != null ? customer.bearerToken() : null;
     if (request.items() == null || request.items().isEmpty()) {
       throw new IllegalArgumentException("Order must contain at least one item");
     }
@@ -194,9 +225,7 @@ public class OrderProcessingService implements ManageOrdersUseCase {
     }
 
     OfferEvaluation offerEvaluation =
-        offerEvaluationService != null && !productItems.isEmpty()
-            ? offerEvaluationService.evaluate(toOfferInputs(productItems), customerId)
-            : null;
+        evaluateOrderOffers(productItems, customerId, callerBearerToken);
     List<ReservedItem> reservedItems = reserveStock(productItems);
     List<FreeProductGrant> confirmedFreeProducts = new ArrayList<>();
     List<AppliedOffer> confirmedAppliedOffers =
@@ -1104,27 +1133,66 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   public OrderDetails updateOrderStatus(String reference, String newStatus, CallerContext caller) {
     OrderDetails existingOrder = getOrderByReferenceForCaller(reference, caller);
     String callerRole = caller != null ? caller.role() : null;
+    String callerUserId = caller != null ? caller.userId() : null;
+    String rawToken = caller != null ? caller.rawBearerToken() : null;
 
-    boolean isPaidTransition = OrderStatus.PAID.name().equalsIgnoreCase(newStatus);
-    if (ROLE_CLIENT.equalsIgnoreCase(callerRole)) {
-      boolean isAllowedStatus =
-          isPaidTransition || OrderStatus.CANCELLED.name().equalsIgnoreCase(newStatus);
-      if (!isAllowedStatus) {
-        throw new ForbiddenException(
-            "Access denied: clients are only permitted to pay or cancel their own pending orders");
+    if (!ROLE_ADMIN.equalsIgnoreCase(callerRole)) {
+      boolean isPaidTransition = OrderStatus.PAID.name().equalsIgnoreCase(newStatus);
+      boolean isCancelTransition = OrderStatus.CANCELLED.name().equalsIgnoreCase(newStatus);
+      if (ROLE_CLIENT.equalsIgnoreCase(callerRole)) {
+        enforceClientStatusRules(existingOrder, isPaidTransition, isCancelTransition);
+      } else if (ROLE_MERCHANT.equalsIgnoreCase(callerRole)) {
+        enforceMerchantStatusRules(
+            existingOrder, newStatus, callerUserId, rawToken, isPaidTransition, isCancelTransition);
       }
-      if (!OrderStatus.PENDING_PAYMENT.name().equalsIgnoreCase(existingOrder.status())) {
-        throw new ForbiddenException(
-            "Access denied: clients can only cancel orders in PENDING_PAYMENT status");
+      if (isPaidTransition
+          && (ROLE_CLIENT.equalsIgnoreCase(callerRole)
+              || ROLE_MERCHANT.equalsIgnoreCase(callerRole))) {
+        verifyOrderPaymentSettled(reference);
       }
-    }
-    if (isPaidTransition
-        && (ROLE_CLIENT.equalsIgnoreCase(callerRole)
-            || ROLE_MERCHANT.equalsIgnoreCase(callerRole))) {
-      verifyOrderPaymentSettled(reference);
     }
 
     return updateOrderStatus(reference, newStatus);
+  }
+
+  private void enforceClientStatusRules(
+      OrderDetails existingOrder, boolean isPaidTransition, boolean isCancelTransition) {
+    if (!isPaidTransition && !isCancelTransition) {
+      throw new ForbiddenException(
+          "Access denied: clients are only permitted to pay or cancel their own pending orders");
+    }
+    if (existingOrder == null
+        || !OrderStatus.PENDING_PAYMENT.name().equalsIgnoreCase(existingOrder.status())) {
+      throw new ForbiddenException(
+          "Access denied: clients can only cancel orders in PENDING_PAYMENT status");
+    }
+  }
+
+  private void enforceMerchantStatusRules(
+      OrderDetails existingOrder,
+      String targetStatus,
+      String userId,
+      String rawToken,
+      boolean isPaidTransition,
+      boolean isCancelTransition) {
+    boolean isOwner =
+        existingOrder != null && userId != null && userId.equals(existingOrder.customerId());
+    if (isOwner) {
+      boolean isPendingOrder =
+          OrderStatus.PENDING_PAYMENT.name().equalsIgnoreCase(existingOrder.status());
+      boolean isAllowedCustomerTransition =
+          isPendingOrder && (isPaidTransition || isCancelTransition);
+      if (!isAllowedCustomerTransition) {
+        verifyMerchantOwnsOrderStore(existingOrder, rawToken);
+      }
+    }
+    boolean isCompletedTransition = OrderStatus.COMPLETED.name().equalsIgnoreCase(targetStatus);
+    if (isCompletedTransition
+        && existingOrder != null
+        && !OrderStatus.PAID.name().equalsIgnoreCase(existingOrder.status())) {
+      throw new ForbiddenException(
+          "Access denied: only PAID orders can be transitioned to COMPLETED");
+    }
   }
 
   @Override
