@@ -19,6 +19,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * with legacy clients and tests through custom properties.
  */
 @RestControllerAdvice
+@SuppressWarnings("PMD.TooManyMethods")
 public class GlobalExceptionHandler {
 
   private static final String PROBLEM_BASE_URL = "https://errors.shoploc.com/";
@@ -71,6 +72,11 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(IllegalArgumentException.class)
   public ProblemDetail handleIllegalArgument(IllegalArgumentException ex) {
     return createProblem(HttpStatus.BAD_REQUEST, "illegal-argument", ex.getMessage());
+  }
+
+  @ExceptionHandler(IllegalStateException.class)
+  public ProblemDetail handleIllegalState(IllegalStateException ex) {
+    return createProblem(HttpStatus.CONFLICT, "invalid-state", ex.getMessage());
   }
 
   @ExceptionHandler(ForbiddenException.class)

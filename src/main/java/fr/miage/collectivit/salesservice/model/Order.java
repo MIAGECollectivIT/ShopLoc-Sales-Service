@@ -15,7 +15,9 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -95,6 +97,19 @@ public class Order {
     }
     this.items.add(item);
     item.setOrder(this);
+  }
+
+  public Set<UUID> distinctStoreUids() {
+    if (this.items == null || this.items.isEmpty()) {
+      return Set.of();
+    }
+    Set<UUID> uids = new HashSet<>();
+    for (OrderItem item : this.items) {
+      if (item.getStoreUid() != null) {
+        uids.add(item.getStoreUid());
+      }
+    }
+    return uids;
   }
 
   @PrePersist
