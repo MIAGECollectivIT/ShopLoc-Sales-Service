@@ -12,17 +12,17 @@ import fr.miage.collectivit.salesservice.application.service.PaymentService;
 import fr.miage.collectivit.salesservice.application.service.WalletAuditService;
 import fr.miage.collectivit.salesservice.application.service.WalletService;
 import fr.miage.collectivit.salesservice.domain.exception.InsufficientWalletBalanceException;
+import fr.miage.collectivit.salesservice.domain.model.Wallet;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransaction;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
+import fr.miage.collectivit.salesservice.domain.port.out.WalletPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.WalletTransactionPersistencePort;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationRequest;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationResponse;
 import fr.miage.collectivit.salesservice.dto.WalletDebitRequest;
 import fr.miage.collectivit.salesservice.dto.WalletReloadRequest;
 import fr.miage.collectivit.salesservice.dto.WalletResponse;
 import fr.miage.collectivit.salesservice.dto.WalletTransactionResponse;
-import fr.miage.collectivit.salesservice.model.Wallet;
-import fr.miage.collectivit.salesservice.model.WalletTransaction;
-import fr.miage.collectivit.salesservice.model.WalletTransactionType;
-import fr.miage.collectivit.salesservice.repository.WalletRepository;
-import fr.miage.collectivit.salesservice.repository.WalletTransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -40,8 +40,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @DisplayName("WalletService Unit Tests (SLE-15, SLE-17, SLE-18)")
 class WalletServiceTest {
 
-  @Mock private WalletRepository walletRepository;
-  @Mock private WalletTransactionRepository walletTransactionRepository;
+  @Mock private WalletPersistencePort walletRepository;
+  @Mock private WalletTransactionPersistencePort walletTransactionRepository;
   @Mock private PaymentService paymentService;
   @Mock private WalletAuditService walletAuditService;
 

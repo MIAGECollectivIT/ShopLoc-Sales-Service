@@ -8,10 +8,10 @@ import static org.mockito.Mockito.when;
 
 import fr.miage.collectivit.salesservice.application.service.OrderPickupNotificationService;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.model.Order;
+import fr.miage.collectivit.salesservice.domain.model.OrderPickupNotification;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderPickupNotificationPersistencePort;
 import fr.miage.collectivit.salesservice.dto.OrderPickupNotificationResponse;
-import fr.miage.collectivit.salesservice.model.Order;
-import fr.miage.collectivit.salesservice.model.OrderPickupNotification;
-import fr.miage.collectivit.salesservice.repository.OrderPickupNotificationRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -31,7 +31,7 @@ class OrderPickupNotificationServiceTest {
 
   private static final UUID STORE_A = UUID.fromString("11111111-1111-1111-1111-111111111111");
 
-  @Mock private OrderPickupNotificationRepository notificationRepository;
+  @Mock private OrderPickupNotificationPersistencePort notificationRepository;
 
   private OrderPickupNotificationService service;
 

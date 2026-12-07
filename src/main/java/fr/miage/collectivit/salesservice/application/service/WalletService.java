@@ -1,6 +1,14 @@
 package fr.miage.collectivit.salesservice.application.service;
 
 import fr.miage.collectivit.salesservice.domain.exception.InsufficientWalletBalanceException;
+import fr.miage.collectivit.salesservice.domain.model.DomainPage;
+import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
+import fr.miage.collectivit.salesservice.domain.model.Wallet;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransaction;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageWalletUseCase;
+import fr.miage.collectivit.salesservice.domain.port.out.WalletPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.WalletTransactionPersistencePort;
 import fr.miage.collectivit.salesservice.dto.PageResponse;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationRequest;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationResponse;
@@ -8,11 +16,6 @@ import fr.miage.collectivit.salesservice.dto.WalletDebitRequest;
 import fr.miage.collectivit.salesservice.dto.WalletReloadRequest;
 import fr.miage.collectivit.salesservice.dto.WalletResponse;
 import fr.miage.collectivit.salesservice.dto.WalletTransactionResponse;
-import fr.miage.collectivit.salesservice.model.Wallet;
-import fr.miage.collectivit.salesservice.model.WalletTransaction;
-import fr.miage.collectivit.salesservice.model.WalletTransactionType;
-import fr.miage.collectivit.salesservice.repository.WalletRepository;
-import fr.miage.collectivit.salesservice.repository.WalletTransactionRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -23,7 +26,6 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,9 +41,11 @@ import org.springframework.transaction.annotation.Transactional;
   "PMD.LawOfDemeter",
   "PMD.AvoidDuplicateLiterals",
   "PMD.AvoidCatchingGenericException",
-  "PMD.TooManyMethods"
+  "PMD.TooManyMethods",
+  "PMD.CouplingBetweenObjects",
+  "PMD.GodClass"
 })
-public class WalletService {
+public class WalletService implements ManageWalletUseCase {
 
   public static final BigDecimal MIN_RELOAD_AMOUNT = new BigDecimal("5.00");
   public static final BigDecimal MAX_RELOAD_AMOUNT = new BigDecimal("100.00");
@@ -51,21 +55,27 @@ public class WalletService {
   private static final String DEFAULT_CURRENCY = "EUR";
   private static final String DEFAULT_PAYMENT_TOKEN = "tok_visa_4242";
 
-  private final WalletRepository walletRepository;
-  private final WalletTransactionRepository walletTransactionRepository;
+  private final WalletPersistencePort walletPort;
+  private final WalletTransactionPersistencePort walletTransactionPort;
   private final PaymentService paymentService;
   private final WalletAuditService walletAuditService;
+
+  @Override
+  @Transactional
+  public Wallet findOrCreateWallet(String userId) {
+    return getOrCreateWalletEntity(userId);
+  }
 
   /** Retrieves or provisions the wallet for the given citizen user (SLE-17). */
   @Transactional
   public Wallet getOrCreateWalletEntity(String userId) {
     String trimmedUserId = userId.trim();
-    return walletRepository
+    return walletPort
         .findByUserId(trimmedUserId)
         .orElseGet(
             () -> {
               try {
-                return walletRepository.save(
+                return walletPort.save(
                     Wallet.builder()
                         .uid(UUID.randomUUID())
                         .userId(trimmedUserId)
@@ -75,7 +85,7 @@ public class WalletService {
                         .updatedAt(Instant.now())
                         .build());
               } catch (org.springframework.dao.DataIntegrityViolationException ex) {
-                return walletRepository.findByUserId(trimmedUserId).orElseThrow(() -> ex);
+                return walletPort.findByUserId(trimmedUserId).orElseThrow(() -> ex);
               }
             });
   }
@@ -87,7 +97,7 @@ public class WalletService {
   @Transactional
   public Wallet getOrCreateWalletEntityForUpdate(String userId) {
     String trimmedUserId = userId.trim();
-    return walletRepository
+    return walletPort
         .findByUserIdForUpdate(trimmedUserId)
         .orElseGet(() -> getOrCreateWalletEntity(trimmedUserId));
   }
@@ -95,11 +105,12 @@ public class WalletService {
   /**
    * Calculates the remaining available reload amount for the citizen over a rolling 7-day window.
    */
+  @Override
   @Transactional(readOnly = true)
   public BigDecimal getWeeklyReloadRemaining(String userId) {
     Instant sevenDaysAgo = Instant.now().minus(ROLLING_LIMIT_DAYS, ChronoUnit.DAYS);
     BigDecimal sumRecent =
-        walletTransactionRepository.sumAmountByUserIdAndTypeAndCreatedAtAfter(
+        walletTransactionPort.sumAmountByUserIdAndTypeAndCreatedAtAfter(
             userId.trim(), WalletTransactionType.TOPUP, sevenDaysAgo);
     if (sumRecent == null) {
       sumRecent = BigDecimal.ZERO;
@@ -115,9 +126,9 @@ public class WalletService {
   public WalletResponse getWallet(String userId) {
     String trimmedUserId = userId.trim();
     BigDecimal weeklyRemaining = getWeeklyReloadRemaining(trimmedUserId);
-    return walletRepository
+    return walletPort
         .findByUserId(trimmedUserId)
-        .map(wallet -> WalletResponse.fromEntity(wallet, weeklyRemaining))
+        .map(wallet -> WalletResponse.fromDomain(wallet, weeklyRemaining))
         .orElseGet(
             () ->
                 new WalletResponse(
@@ -182,7 +193,7 @@ public class WalletService {
 
     BigDecimal newBalance = wallet.getBalance().add(amount).setScale(2, RoundingMode.HALF_UP);
     wallet.setBalance(newBalance);
-    Wallet savedWallet = walletRepository.save(wallet);
+    Wallet savedWallet = walletPort.save(wallet);
 
     // Record the audit transaction (SLE-18)
     String txRef = generateReference("WTX-");
@@ -201,7 +212,7 @@ public class WalletService {
             .idempotencyKey(effectiveKey)
             .createdAt(Instant.now())
             .build();
-    walletTransactionRepository.save(tx);
+    walletTransactionPort.save(tx);
 
     if (log.isInfoEnabled()) {
       log.info(
@@ -213,7 +224,7 @@ public class WalletService {
           effectiveKey);
     }
 
-    return WalletResponse.fromEntity(savedWallet, getWeeklyReloadRemaining(trimmedUserId));
+    return WalletResponse.fromDomain(savedWallet, getWeeklyReloadRemaining(trimmedUserId));
   }
 
   private Optional<WalletResponse> checkIdempotentReload(String userId, String effectiveKey) {
@@ -221,7 +232,7 @@ public class WalletService {
       return Optional.empty();
     }
     Optional<WalletTransaction> existingTx =
-        walletTransactionRepository.findByUserIdAndIdempotencyKey(userId, effectiveKey);
+        walletTransactionPort.findByUserIdAndIdempotencyKey(userId, effectiveKey);
     if (existingTx.isEmpty()) {
       return Optional.empty();
     }
@@ -274,7 +285,7 @@ public class WalletService {
 
     BigDecimal newBalance = wallet.getBalance().subtract(amount).setScale(2, RoundingMode.HALF_UP);
     wallet.setBalance(newBalance);
-    Wallet savedWallet = walletRepository.save(wallet);
+    Wallet savedWallet = walletPort.save(wallet);
 
     String txRef = generateReference("WTX-");
     String description =
@@ -298,7 +309,7 @@ public class WalletService {
             .balanceAfter(newBalance)
             .createdAt(Instant.now())
             .build();
-    walletTransactionRepository.save(tx);
+    walletTransactionPort.save(tx);
 
     if (log.isInfoEnabled()) {
       log.info(
@@ -310,23 +321,46 @@ public class WalletService {
           txRef);
     }
 
-    return WalletResponse.fromEntity(savedWallet);
+    return WalletResponse.fromDomain(savedWallet);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<WalletTransaction> findTransactionsByUser(String userId) {
+    return walletTransactionPort.findByUserIdOrderByCreatedAtDesc(userId.trim());
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public DomainPage<WalletTransaction> findTransactionsByUser(
+      String userId, DomainPageRequest pageRequest) {
+    return walletTransactionPort.findByUserIdOrderByCreatedAtDesc(userId.trim(), pageRequest);
   }
 
   /** Returns the ordered transaction history (newest to oldest) for the citizen (SLE-18). */
   @Transactional(readOnly = true)
   public List<WalletTransactionResponse> getTransactions(String userId) {
-    return walletTransactionRepository.findByUserIdOrderByCreatedAtDesc(userId.trim()).stream()
-        .map(WalletTransactionResponse::fromEntity)
+    return findTransactionsByUser(userId).stream()
+        .map(WalletTransactionResponse::fromDomain)
         .toList();
   }
 
   /** Returns paginated ordered transaction history (newest to oldest) for the citizen (SLE-18). */
   @Transactional(readOnly = true)
   public PageResponse<WalletTransactionResponse> getTransactions(String userId, Pageable pageable) {
-    Page<WalletTransaction> page =
-        walletTransactionRepository.findByUserIdOrderByCreatedAtDesc(userId.trim(), pageable);
-    return PageResponse.from(page.map(WalletTransactionResponse::fromEntity));
+    DomainPage<WalletTransaction> page =
+        findTransactionsByUser(
+            userId, new DomainPageRequest(pageable.getPageNumber(), pageable.getPageSize()));
+    List<WalletTransactionResponse> content =
+        page.content().stream().map(WalletTransactionResponse::fromDomain).toList();
+    return new PageResponse<>(
+        content,
+        page.pageNumber(),
+        page.pageSize(),
+        page.totalElements(),
+        page.totalPages(),
+        page.pageNumber() == 0,
+        page.totalPages() == 0 || page.pageNumber() >= page.totalPages() - 1);
   }
 
   private String generateReference(String prefix) {

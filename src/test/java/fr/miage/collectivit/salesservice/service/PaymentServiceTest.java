@@ -6,13 +6,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import fr.miage.collectivit.salesservice.application.service.PaymentService;
-import fr.miage.collectivit.salesservice.client.BankGatewayClient;
+import fr.miage.collectivit.salesservice.domain.model.PaymentTransaction;
+import fr.miage.collectivit.salesservice.domain.port.out.BankGatewayPort;
+import fr.miage.collectivit.salesservice.domain.port.out.BankGatewayPort.BankAuthCommand;
+import fr.miage.collectivit.salesservice.domain.port.out.BankGatewayPort.BankAuthResult;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.TransactionApprovedMessage;
+import fr.miage.collectivit.salesservice.domain.port.out.PaymentTransactionPersistencePort;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationRequest;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationResponse;
-import fr.miage.collectivit.salesservice.event.TransactionApprovedKafkaEvent;
-import fr.miage.collectivit.salesservice.event.TransactionEventPublisher;
-import fr.miage.collectivit.salesservice.model.PaymentTransaction;
-import fr.miage.collectivit.salesservice.repository.PaymentTransactionRepository;
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,30 +29,29 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @DisplayName("PaymentService Unit Tests")
 class PaymentServiceTest {
 
-  @Mock private BankGatewayClient bankGatewayClient;
-  @Mock private PaymentTransactionRepository paymentTransactionRepository;
-  @Mock private TransactionEventPublisher transactionEventPublisher;
+  @Mock private BankGatewayPort bankGatewayPort;
+  @Mock private PaymentTransactionPersistencePort paymentTransactionPort;
+  @Mock private OrderEventPublisherPort eventPublisherPort;
 
   private PaymentService paymentService;
 
   @BeforeEach
   void setUp() {
     paymentService =
-        new PaymentService(
-            bankGatewayClient, paymentTransactionRepository, transactionEventPublisher);
+        new PaymentService(bankGatewayPort, paymentTransactionPort, eventPublisherPort);
   }
 
   @Test
   @DisplayName(
-      "Should publish TransactionApprovedKafkaEvent with PaymentTransaction uid UUID as transactionId")
+      "Should publish TransactionApprovedMessage with PaymentTransaction uid UUID as transactionId")
   void shouldPublishTransactionApprovedWithPaymentUid() {
     String userUuid = UUID.randomUUID().toString();
     PaymentAuthorizationRequest request =
         new PaymentAuthorizationRequest(
             new BigDecimal("42.50"), "EUR", "CMD-CC-20261123-0001", "tok_visa_4242");
 
-    PaymentAuthorizationResponse gatewayResponse =
-        new PaymentAuthorizationResponse(
+    BankAuthResult gatewayResponse =
+        new BankAuthResult(
             PaymentTransaction.RG001_APPROVED_STATUS,
             "AUTH-1234",
             "TXN-GATEWAY-999",
@@ -60,26 +61,27 @@ class PaymentServiceTest {
             "2026-11-23T14:00:00Z",
             PaymentTransaction.RG001_RULE_CODE);
 
-    when(bankGatewayClient.authorize(request)).thenReturn(gatewayResponse);
-    when(paymentTransactionRepository.save(any(PaymentTransaction.class)))
+    when(bankGatewayPort.authorize(any(BankAuthCommand.class))).thenReturn(gatewayResponse);
+    when(paymentTransactionPort.save(any(PaymentTransaction.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
 
-    paymentService.authorizePayment(request, userUuid);
+    PaymentAuthorizationResponse response = paymentService.authorizePayment(request, userUuid);
+    assertThat(response.status()).isEqualTo(PaymentTransaction.RG001_APPROVED_STATUS);
 
     ArgumentCaptor<PaymentTransaction> savedCaptor =
         ArgumentCaptor.forClass(PaymentTransaction.class);
-    verify(paymentTransactionRepository).save(savedCaptor.capture());
-    PaymentTransaction saved = savedCaptor.getValue();
-    assertThat(saved.getUid()).isNotNull();
+    verify(paymentTransactionPort).save(savedCaptor.capture());
+    UUID paymentUid = savedCaptor.getValue().getUid();
+    assertThat(paymentUid).isNotNull();
 
-    ArgumentCaptor<TransactionApprovedKafkaEvent> eventCaptor =
-        ArgumentCaptor.forClass(TransactionApprovedKafkaEvent.class);
-    verify(transactionEventPublisher).publishTransactionApproved(eventCaptor.capture());
-    TransactionApprovedKafkaEvent published = eventCaptor.getValue();
+    ArgumentCaptor<TransactionApprovedMessage> eventCaptor =
+        ArgumentCaptor.forClass(TransactionApprovedMessage.class);
+    verify(eventPublisherPort).publishTransactionApproved(eventCaptor.capture());
+    TransactionApprovedMessage published = eventCaptor.getValue();
 
     assertThat(published.userId()).isEqualTo(userUuid);
-    assertThat(published.transactionId()).isEqualTo(saved.getUid().toString());
-    assertThat(UUID.fromString(published.transactionId())).isEqualTo(saved.getUid());
-    assertThat(published.transactionId()).doesNotStartWith("TXN-");
+    assertThat(published.transactionId()).isEqualTo(paymentUid.toString());
+    assertThat(published.reference()).isEqualTo("CMD-CC-20261123-0001");
+    assertThat(published.amount()).isEqualTo(42.50);
   }
 }

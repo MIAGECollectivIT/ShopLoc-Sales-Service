@@ -5,8 +5,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import fr.miage.collectivit.salesservice.model.PaymentTransaction;
-import fr.miage.collectivit.salesservice.repository.PaymentTransactionRepository;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.entity.PaymentTransaction;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.repository.PaymentTransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;

@@ -22,19 +22,42 @@ class HexagonalArchitectureTest {
           "import fr.miage.collectivit.salesservice.infrastructure.",
           "import fr.miage.collectivit.salesservice.application.");
 
+  private static final List<String> FORBIDDEN_APPLICATION_IMPORTS =
+      List.of(
+          "import jakarta.persistence.",
+          "import fr.miage.collectivit.salesservice.infrastructure.",
+          "import fr.miage.collectivit.salesservice.repository.",
+          "import fr.miage.collectivit.salesservice.client.",
+          "import fr.miage.collectivit.salesservice.model.",
+          "import fr.miage.collectivit.salesservice.event.");
+
   @Test
   @DisplayName("Domain layer must remain pure Java without Spring, JPA, or infrastructure")
   void domainLayerShouldNotDependOnFrameworksOrInfrastructure() throws IOException {
-    Path domainRoot = Paths.get("src/main/java/fr/miage/collectivit/salesservice/domain");
-    assertThat(domainRoot).exists().isDirectory();
+    assertNoForbiddenImports(
+        Paths.get("src/main/java/fr/miage/collectivit/salesservice/domain"),
+        FORBIDDEN_DOMAIN_IMPORTS);
+  }
 
-    try (Stream<Path> paths = Files.walk(domainRoot)) {
+  @Test
+  @DisplayName("Application layer must not depend on infrastructure, JPA, or legacy adapters")
+  void applicationLayerShouldNotDependOnInfrastructureOrLegacyPackages() throws IOException {
+    assertNoForbiddenImports(
+        Paths.get("src/main/java/fr/miage/collectivit/salesservice/application"),
+        FORBIDDEN_APPLICATION_IMPORTS);
+  }
+
+  private void assertNoForbiddenImports(Path root, List<String> forbiddenImports)
+      throws IOException {
+    assertThat(root).exists().isDirectory();
+
+    try (Stream<Path> paths = Files.walk(root)) {
       List<Path> javaFiles = paths.filter(p -> p.toString().endsWith(".java")).toList();
       assertThat(javaFiles).isNotEmpty();
 
       for (Path file : javaFiles) {
         String content = Files.readString(file);
-        for (String forbidden : FORBIDDEN_DOMAIN_IMPORTS) {
+        for (String forbidden : forbiddenImports) {
           assertThat(content)
               .as("File %s must not contain %s", file, forbidden)
               .doesNotContain(forbidden);

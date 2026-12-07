@@ -1,16 +1,21 @@
 package fr.miage.collectivit.salesservice.application.service;
 
-import fr.miage.collectivit.salesservice.client.BankGatewayClient;
 import fr.miage.collectivit.salesservice.domain.exception.PaymentGatewayException;
 import fr.miage.collectivit.salesservice.domain.exception.PaymentNotFoundException;
+import fr.miage.collectivit.salesservice.domain.model.DomainPage;
+import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
+import fr.miage.collectivit.salesservice.domain.model.PaymentTransaction;
+import fr.miage.collectivit.salesservice.domain.port.in.ProcessPaymentUseCase;
+import fr.miage.collectivit.salesservice.domain.port.out.BankGatewayPort;
+import fr.miage.collectivit.salesservice.domain.port.out.BankGatewayPort.BankAuthCommand;
+import fr.miage.collectivit.salesservice.domain.port.out.BankGatewayPort.BankAuthResult;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.TransactionApprovedMessage;
+import fr.miage.collectivit.salesservice.domain.port.out.PaymentTransactionPersistencePort;
 import fr.miage.collectivit.salesservice.dto.PageResponse;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationRequest;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationResponse;
 import fr.miage.collectivit.salesservice.dto.UserPaymentTransactionResponse;
-import fr.miage.collectivit.salesservice.event.TransactionApprovedKafkaEvent;
-import fr.miage.collectivit.salesservice.event.TransactionEventPublisher;
-import fr.miage.collectivit.salesservice.model.PaymentTransaction;
-import fr.miage.collectivit.salesservice.repository.PaymentTransactionRepository;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.List;
@@ -18,7 +23,6 @@ import java.util.Locale;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,35 +30,38 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
 @Service
-public class PaymentService {
+@SuppressWarnings("PMD.TooManyMethods")
+public class PaymentService implements ProcessPaymentUseCase {
 
-  private final BankGatewayClient bankGatewayClient;
-  private final PaymentTransactionRepository paymentTransactionRepository;
-  private final TransactionEventPublisher transactionEventPublisher;
+  private final BankGatewayPort bankGatewayPort;
+  private final PaymentTransactionPersistencePort paymentTransactionPort;
+  private final OrderEventPublisherPort eventPublisherPort;
 
   @Autowired(required = false)
   private TransactionTemplate transactionTemplate;
 
   public PaymentService(
-      BankGatewayClient bankGatewayClient,
-      PaymentTransactionRepository paymentTransactionRepository) {
-    this(bankGatewayClient, paymentTransactionRepository, null);
+      BankGatewayPort bankGatewayPort, PaymentTransactionPersistencePort paymentTransactionPort) {
+    this(bankGatewayPort, paymentTransactionPort, null);
   }
 
   @Autowired
   public PaymentService(
-      BankGatewayClient bankGatewayClient,
-      PaymentTransactionRepository paymentTransactionRepository,
-      @Autowired(required = false) TransactionEventPublisher transactionEventPublisher) {
-    this.bankGatewayClient = bankGatewayClient;
-    this.paymentTransactionRepository = paymentTransactionRepository;
-    this.transactionEventPublisher = transactionEventPublisher;
+      BankGatewayPort bankGatewayPort,
+      PaymentTransactionPersistencePort paymentTransactionPort,
+      @Autowired(required = false) OrderEventPublisherPort eventPublisherPort) {
+    this.bankGatewayPort = bankGatewayPort;
+    this.paymentTransactionPort = paymentTransactionPort;
+    this.eventPublisherPort = eventPublisherPort;
   }
 
   @SuppressWarnings("PMD.LawOfDemeter")
   public PaymentAuthorizationResponse authorizePayment(
       PaymentAuthorizationRequest request, String userId) {
-    PaymentAuthorizationResponse gatewayResponse = bankGatewayClient.authorize(request);
+    BankAuthResult gatewayResponse =
+        bankGatewayPort.authorize(
+            new BankAuthCommand(
+                request.amount(), request.currency(), request.reference(), request.paymentToken()));
 
     if (!PaymentTransaction.RG001_APPROVED_STATUS.equals(gatewayResponse.status())) {
       throw new PaymentGatewayException(
@@ -97,23 +104,23 @@ public class PaymentService {
           saved.getCurrency());
     }
 
-    return PaymentAuthorizationResponse.fromEntity(saved);
+    return PaymentAuthorizationResponse.fromDomain(saved);
   }
 
   private PaymentTransaction saveTransaction(PaymentTransaction transaction) {
     return transactionTemplate != null
-        ? transactionTemplate.execute(status -> paymentTransactionRepository.save(transaction))
-        : paymentTransactionRepository.save(transaction);
+        ? transactionTemplate.execute(status -> paymentTransactionPort.save(transaction))
+        : paymentTransactionPort.save(transaction);
   }
 
   @SuppressWarnings("PMD.LawOfDemeter")
   private void publishApprovedEvent(PaymentTransaction saved) {
-    if (transactionEventPublisher == null || saved == null) {
+    if (eventPublisherPort == null || saved == null) {
       return;
     }
     Double amountValue = saved.getAmount() != null ? saved.getAmount().doubleValue() : null;
-    transactionEventPublisher.publishTransactionApproved(
-        new TransactionApprovedKafkaEvent(
+    eventPublisherPort.publishTransactionApproved(
+        new TransactionApprovedMessage(
             saved.getUserId(),
             saved.getUid().toString(),
             saved.getReference(),
@@ -124,34 +131,62 @@ public class PaymentService {
 
   @Transactional(readOnly = true)
   public PaymentAuthorizationResponse getByReference(String reference) {
-    return paymentTransactionRepository
+    return PaymentAuthorizationResponse.fromDomain(findPaymentByReference(reference));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public PaymentTransaction findPaymentByReference(String reference) {
+    return paymentTransactionPort
         .findFirstByReferenceOrderByCreatedAtDesc(reference)
-        .map(PaymentAuthorizationResponse::fromEntity)
         .orElseThrow(() -> new PaymentNotFoundException(reference));
   }
 
   @Transactional(readOnly = true)
   public List<UserPaymentTransactionResponse> getUserTransactions(
       String userId, Instant from, Instant to) {
-    validateUserTransactionsQuery(userId, from, to);
-
-    return paymentTransactionRepository
-        .findByUserIdAndStatusAndCreatedAtBetweenOrderByCreatedAtDesc(
-            userId.trim(), PaymentTransaction.RG001_APPROVED_STATUS, from, to)
-        .stream()
-        .map(UserPaymentTransactionResponse::fromEntity)
+    return findUserApprovedPayments(userId, from, to).stream()
+        .map(UserPaymentTransactionResponse::fromDomain)
         .toList();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<PaymentTransaction> findUserApprovedPayments(
+      String userId, Instant from, Instant to) {
+    validateUserTransactionsQuery(userId, from, to);
+    return paymentTransactionPort.findByUserIdAndStatusAndCreatedAtBetweenOrderByCreatedAtDesc(
+        userId.trim(), PaymentTransaction.RG001_APPROVED_STATUS, from, to);
   }
 
   @Transactional(readOnly = true)
   public PageResponse<UserPaymentTransactionResponse> getUserTransactions(
       String userId, Instant from, Instant to, Pageable pageable) {
-    validateUserTransactionsQuery(userId, from, to);
+    DomainPage<PaymentTransaction> page =
+        findUserApprovedPayments(
+            userId,
+            from,
+            to,
+            new DomainPageRequest(pageable.getPageNumber(), pageable.getPageSize()));
+    List<UserPaymentTransactionResponse> content =
+        page.content().stream().map(UserPaymentTransactionResponse::fromDomain).toList();
+    return new PageResponse<>(
+        content,
+        page.pageNumber(),
+        page.pageSize(),
+        page.totalElements(),
+        page.totalPages(),
+        page.pageNumber() == 0,
+        page.totalPages() == 0 || page.pageNumber() >= page.totalPages() - 1);
+  }
 
-    Page<PaymentTransaction> page =
-        paymentTransactionRepository.findByUserIdAndStatusAndCreatedAtBetweenOrderByCreatedAtDesc(
-            userId.trim(), PaymentTransaction.RG001_APPROVED_STATUS, from, to, pageable);
-    return PageResponse.from(page.map(UserPaymentTransactionResponse::fromEntity));
+  @Override
+  @Transactional(readOnly = true)
+  public DomainPage<PaymentTransaction> findUserApprovedPayments(
+      String userId, Instant from, Instant to, DomainPageRequest pageRequest) {
+    validateUserTransactionsQuery(userId, from, to);
+    return paymentTransactionPort.findByUserIdAndStatusAndCreatedAtBetweenOrderByCreatedAtDesc(
+        userId.trim(), PaymentTransaction.RG001_APPROVED_STATUS, from, to, pageRequest);
   }
 
   private void validateUserTransactionsQuery(String userId, Instant from, Instant to) {
@@ -167,9 +202,10 @@ public class PaymentService {
     }
   }
 
+  @Override
   @Transactional(readOnly = true)
   public String getUserIdByReference(String reference) {
-    return paymentTransactionRepository
+    return paymentTransactionPort
         .findFirstByReferenceOrderByCreatedAtDesc(reference)
         .map(PaymentTransaction::getUserId)
         .orElse(null);
@@ -179,19 +215,13 @@ public class PaymentService {
     return value != null && !value.isBlank();
   }
 
-  private Instant parseInstantOrDefault(String timestamp) {
-    if (!hasText(timestamp)) {
+  private Instant parseInstantOrDefault(String isoTimestamp) {
+    if (!hasText(isoTimestamp)) {
       return Instant.now();
     }
     try {
-      return Instant.parse(timestamp);
+      return Instant.parse(isoTimestamp);
     } catch (DateTimeParseException ex) {
-      if (log.isInfoEnabled()) {
-        log.info(
-            "Invalid gateway timestamp '{}', falling back to current UTC time: {}",
-            timestamp,
-            ex.getMessage());
-      }
       return Instant.now();
     }
   }

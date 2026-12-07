@@ -14,7 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import fr.miage.collectivit.salesservice.application.service.MerchantOrderPickupService;
 import fr.miage.collectivit.salesservice.application.service.OrderPickupNotificationService;
-import fr.miage.collectivit.salesservice.client.StoreClient;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.dto.MerchantStoreOrderResponse;
 import fr.miage.collectivit.salesservice.dto.OrderPickupNotificationResponse;
 import fr.miage.collectivit.salesservice.dto.ValidateStoreOrderPickupRequest;
@@ -48,7 +48,7 @@ class MerchantOrderControllerTest {
 
   @Mock private MerchantOrderPickupService merchantOrderPickupService;
   @Mock private OrderPickupNotificationService notificationService;
-  @Mock private StoreClient storeClient;
+  @Mock private StoreGatewayPort storeClient;
 
   private MockMvc mockMvc;
   private ObjectMapper objectMapper;

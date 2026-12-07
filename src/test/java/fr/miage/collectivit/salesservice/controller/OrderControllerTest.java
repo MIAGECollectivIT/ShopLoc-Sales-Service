@@ -14,7 +14,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import fr.miage.collectivit.salesservice.application.service.OrderProcessingService;
+import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
+import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
 import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
 import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
 import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
@@ -25,7 +27,6 @@ import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExc
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.OrderController;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptEmailService;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptPdfService;
-import fr.miage.collectivit.salesservice.model.OrderStatus;
 import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
 import fr.miage.collectivit.salesservice.security.UserRole;
 import java.math.BigDecimal;
@@ -50,7 +51,7 @@ class OrderControllerTest {
   @Mock private OrderProcessingService orderProcessingService;
   @Mock private ReceiptPdfService receiptPdfService;
   @Mock private ReceiptEmailService receiptEmailService;
-  @Mock private fr.miage.collectivit.salesservice.client.StoreClient storeClient;
+  @Mock private StoreClient storeClient;
 
   private MockMvc mockMvc;
   private ObjectMapper objectMapper;

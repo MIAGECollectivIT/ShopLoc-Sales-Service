@@ -2,10 +2,11 @@ package fr.miage.collectivit.salesservice.application.service;
 
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
+import fr.miage.collectivit.salesservice.domain.model.Order;
+import fr.miage.collectivit.salesservice.domain.model.OrderPickupNotification;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrderNotificationsUseCase;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderPickupNotificationPersistencePort;
 import fr.miage.collectivit.salesservice.dto.OrderPickupNotificationResponse;
-import fr.miage.collectivit.salesservice.model.Order;
-import fr.miage.collectivit.salesservice.model.OrderPickupNotification;
-import fr.miage.collectivit.salesservice.repository.OrderPickupNotificationRepository;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -23,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 @SuppressWarnings("PMD.LawOfDemeter")
-public class OrderPickupNotificationService {
+public class OrderPickupNotificationService implements ManageOrderNotificationsUseCase {
 
   public static final String NOTIF_TYPE_ORDER_READY = "ORDER_READY";
   public static final String NOTIF_TYPE_DEADLINE_UPDATED = "DEADLINE_UPDATED";
@@ -32,7 +33,28 @@ public class OrderPickupNotificationService {
       DateTimeFormatter.ofPattern("dd/MM/yyyy 'à' HH'h'mm", Locale.FRENCH)
           .withZone(ZoneId.of("Europe/Paris"));
 
-  private final OrderPickupNotificationRepository notificationRepository;
+  private final OrderPickupNotificationPersistencePort notificationPort;
+
+  @Override
+  @Transactional
+  public void recordCustomerNotification(RecordNotificationCommand command) {
+    if (command == null || command.customerId() == null || command.customerId().isBlank()) {
+      return;
+    }
+    notificationPort.save(
+        OrderPickupNotification.builder()
+            .uid(UUID.randomUUID())
+            .customerId(command.customerId().trim())
+            .orderReference(command.orderReference())
+            .storeUid(command.storeUid())
+            .storeName(command.storeName())
+            .notificationType(command.notificationType())
+            .title(command.title())
+            .message(command.message())
+            .pickupDeadline(command.pickupDeadline())
+            .createdAt(Instant.now())
+            .build());
+  }
 
   @Transactional
   public void recordCustomerNotification(
@@ -53,31 +75,30 @@ public class OrderPickupNotificationService {
         buildNotificationMessage(
             order.getOrderReference(), storeName, formattedDeadline, isDeadlineUpdate);
 
-    notificationRepository.save(
-        OrderPickupNotification.builder()
-            .uid(UUID.randomUUID())
-            .customerId(customerId.trim())
-            .orderReference(order.getOrderReference())
-            .storeUid(storeUid)
-            .storeName(storeName)
-            .notificationType(type)
-            .title(title)
-            .message(message)
-            .pickupDeadline(pickupDeadline)
-            .createdAt(Instant.now())
-            .build());
+    recordCustomerNotification(
+        new RecordNotificationCommand(
+            customerId,
+            order.getOrderReference(),
+            storeUid,
+            storeName,
+            type,
+            title,
+            message,
+            pickupDeadline));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<OrderPickupNotification> findCustomerNotifications(String customerId) {
+    if (customerId == null || customerId.isBlank()) {
+      return List.of();
+    }
+    return notificationPort.findTop30ByCustomerIdOrderByCreatedAtDesc(customerId.trim());
   }
 
   @Transactional(readOnly = true)
   public List<OrderPickupNotificationResponse> getCustomerNotifications(String customerId) {
-    if (customerId == null || customerId.isBlank()) {
-      return List.of();
-    }
-    return notificationRepository
-        .findTop30ByCustomerIdOrderByCreatedAtDesc(customerId.trim())
-        .stream()
-        .map(this::mapNotification)
-        .toList();
+    return findCustomerNotifications(customerId).stream().map(this::mapNotification).toList();
   }
 
   @Transactional
@@ -87,7 +108,7 @@ public class OrderPickupNotificationService {
       throw new ForbiddenException("Authentification requise.");
     }
     OrderPickupNotification notif =
-        notificationRepository
+        notificationPort
             .findByUid(notificationUid)
             .orElseThrow(() -> new OrderNotFoundException("Notification introuvable."));
 
@@ -97,17 +118,18 @@ public class OrderPickupNotificationService {
     }
     if (notif.getReadAt() == null) {
       notif.setReadAt(Instant.now());
-      notif = notificationRepository.save(notif);
+      notif = notificationPort.save(notif);
     }
     return mapNotification(notif);
   }
 
+  @Override
   @Transactional
   public int markAllNotificationsRead(String customerId) {
     if (customerId == null || customerId.isBlank()) {
       return 0;
     }
-    return notificationRepository.markAllAsReadByCustomerId(customerId.trim(), Instant.now());
+    return notificationPort.markAllAsReadByCustomerId(customerId.trim(), Instant.now());
   }
 
   private static String buildNotificationTitle(String storeName, boolean isDeadlineUpdate) {

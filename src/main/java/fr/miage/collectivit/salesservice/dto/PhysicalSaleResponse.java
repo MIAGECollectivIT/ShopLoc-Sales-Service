@@ -1,6 +1,6 @@
 package fr.miage.collectivit.salesservice.dto;
 
-import fr.miage.collectivit.salesservice.model.PhysicalSaleTransaction;
+import fr.miage.collectivit.salesservice.domain.model.PhysicalSaleTransaction;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -37,20 +37,20 @@ public record PhysicalSaleResponse(
     @Schema(description = "Transaction timestamp in UTC", example = "2026-11-10T14:30:00Z")
         String timestamp) {
 
-  public static PhysicalSaleResponse fromEntity(PhysicalSaleTransaction entity) {
+  public static PhysicalSaleResponse fromDomain(PhysicalSaleTransaction domain) {
     return new PhysicalSaleResponse(
-        entity.getUid(),
-        entity.getTransactionReference(),
-        entity.getStoreUid(),
-        entity.getMerchantId(),
-        entity.getClientCode(),
-        entity.getCustomerId(),
-        entity.getAmount(),
-        entity.getCurrency(),
-        entity.getPointsEarned(),
-        entity.getPointsRateApplied(),
-        entity.getPaymentMethod(),
-        entity.getStatus(),
-        entity.getCreatedAtIso());
+        domain.getUid(),
+        domain.getTransactionReference(),
+        domain.getStoreUid(),
+        domain.getMerchantId(),
+        domain.getClientCode(),
+        domain.getCustomerId(),
+        domain.getAmount(),
+        domain.getCurrency(),
+        domain.getPointsEarned(),
+        domain.getPointsRateApplied(),
+        domain.getPaymentMethod(),
+        domain.getStatus(),
+        domain.getCreatedAtIso());
   }
 }

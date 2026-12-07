@@ -1,10 +1,10 @@
 package fr.miage.collectivit.salesservice.application.service;
 
-import fr.miage.collectivit.salesservice.model.Wallet;
-import fr.miage.collectivit.salesservice.model.WalletTransaction;
-import fr.miage.collectivit.salesservice.model.WalletTransactionType;
-import fr.miage.collectivit.salesservice.repository.WalletRepository;
-import fr.miage.collectivit.salesservice.repository.WalletTransactionRepository;
+import fr.miage.collectivit.salesservice.domain.model.Wallet;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransaction;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
+import fr.miage.collectivit.salesservice.domain.port.out.WalletPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.WalletTransactionPersistencePort;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -32,8 +32,8 @@ public class WalletAuditService {
 
   private static final int MAX_REASON_LENGTH = 200;
 
-  private final WalletRepository walletRepository;
-  private final WalletTransactionRepository walletTransactionRepository;
+  private final WalletPersistencePort walletPort;
+  private final WalletTransactionPersistencePort walletTransactionPort;
 
   /** Records a failed reload attempt with status 'FAILED' in an independent transaction. */
   @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -41,11 +41,11 @@ public class WalletAuditService {
     try {
       String trimmedUserId = userId.trim();
       Wallet wallet =
-          walletRepository
+          walletPort
               .findByUserId(trimmedUserId)
               .orElseGet(
                   () ->
-                      walletRepository.save(
+                      walletPort.save(
                           Wallet.builder()
                               .uid(UUID.randomUUID())
                               .userId(trimmedUserId)
@@ -86,7 +86,7 @@ public class WalletAuditService {
               .createdAt(Instant.now())
               .build();
 
-      walletTransactionRepository.save(failedTx);
+      walletTransactionPort.save(failedTx);
 
       if (log.isWarnEnabled()) {
         log.warn(

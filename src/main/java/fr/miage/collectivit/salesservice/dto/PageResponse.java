@@ -1,5 +1,6 @@
 package fr.miage.collectivit.salesservice.dto;
 
+import fr.miage.collectivit.salesservice.domain.model.DomainPage;
 import java.util.List;
 import org.springframework.data.domain.Page;
 
@@ -26,5 +27,18 @@ public record PageResponse<T>(
         page.getTotalPages(),
         page.isFirst(),
         page.isLast());
+  }
+
+  public static <T> PageResponse<T> from(DomainPage<T> page) {
+    int totalPages = page.totalPages();
+    int pageNumber = page.pageNumber();
+    return new PageResponse<>(
+        page.content(),
+        pageNumber,
+        page.pageSize(),
+        page.totalElements(),
+        totalPages,
+        pageNumber == 0,
+        totalPages == 0 || pageNumber >= totalPages - 1);
   }
 }

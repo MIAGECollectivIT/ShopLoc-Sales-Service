@@ -1,7 +1,7 @@
 package fr.miage.collectivit.salesservice.dto;
 
-import fr.miage.collectivit.salesservice.model.WalletTransaction;
-import fr.miage.collectivit.salesservice.model.WalletTransactionType;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransaction;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -38,7 +38,7 @@ public record WalletTransactionResponse(
     @Schema(description = "Balance after operation", example = "45.00") BigDecimal balanceAfter,
     @Schema(description = "Transaction timestamp") Instant createdAt) {
 
-  public static WalletTransactionResponse fromEntity(WalletTransaction tx) {
+  public static WalletTransactionResponse fromDomain(WalletTransaction tx) {
     return new WalletTransactionResponse(
         tx.getUid(),
         tx.getTransactionReference(),

@@ -1,7 +1,7 @@
 package fr.miage.collectivit.salesservice.bdd.common;
 
 import fr.miage.collectivit.salesservice.client.BankGatewayClient;
-import fr.miage.collectivit.salesservice.model.PaymentTransaction;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.entity.PaymentTransaction;
 import fr.miage.collectivit.salesservice.security.TestJwtTokens;
 import io.jsonwebtoken.Jwts;
 import java.util.Date;

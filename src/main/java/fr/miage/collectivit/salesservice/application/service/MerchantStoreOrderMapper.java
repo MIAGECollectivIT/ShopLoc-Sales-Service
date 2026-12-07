@@ -1,13 +1,13 @@
 package fr.miage.collectivit.salesservice.application.service;
 
+import fr.miage.collectivit.salesservice.domain.model.Order;
+import fr.miage.collectivit.salesservice.domain.model.OrderItem;
+import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
+import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
+import fr.miage.collectivit.salesservice.domain.model.OrderStorePickup;
+import fr.miage.collectivit.salesservice.domain.model.StorePickupStatus;
 import fr.miage.collectivit.salesservice.dto.MerchantStoreOrderResponse;
 import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
-import fr.miage.collectivit.salesservice.model.Order;
-import fr.miage.collectivit.salesservice.model.OrderItem;
-import fr.miage.collectivit.salesservice.model.OrderItemType;
-import fr.miage.collectivit.salesservice.model.OrderStatus;
-import fr.miage.collectivit.salesservice.model.OrderStorePickup;
-import fr.miage.collectivit.salesservice.model.StorePickupStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;

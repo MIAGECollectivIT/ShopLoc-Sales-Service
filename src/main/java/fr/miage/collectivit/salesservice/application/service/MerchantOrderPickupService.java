@@ -1,14 +1,17 @@
 package fr.miage.collectivit.salesservice.application.service;
 
 import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
+import fr.miage.collectivit.salesservice.domain.model.Order;
+import fr.miage.collectivit.salesservice.domain.model.OrderItem;
+import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
+import fr.miage.collectivit.salesservice.domain.model.OrderStorePickup;
+import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
+import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort.OrderReadyNotification;
+import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort.ReadyItem;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderStorePickupPersistencePort;
 import fr.miage.collectivit.salesservice.dto.MerchantStoreOrderResponse;
-import fr.miage.collectivit.salesservice.infrastructure.adapter.in.event.OrderReadyForPickupEvent;
-import fr.miage.collectivit.salesservice.model.Order;
-import fr.miage.collectivit.salesservice.model.OrderItem;
-import fr.miage.collectivit.salesservice.model.OrderStatus;
-import fr.miage.collectivit.salesservice.model.OrderStorePickup;
-import fr.miage.collectivit.salesservice.repository.OrderRepository;
-import fr.miage.collectivit.salesservice.repository.OrderStorePickupRepository;
+import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -20,7 +23,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,20 +33,25 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@SuppressWarnings({"PMD.LawOfDemeter", "PMD.CouplingBetweenObjects"})
+@SuppressWarnings({
+  "PMD.LawOfDemeter",
+  "PMD.CouplingBetweenObjects",
+  "PMD.GodClass",
+  "PMD.TooManyMethods"
+})
 public class MerchantOrderPickupService {
 
-  private final OrderRepository orderRepository;
-  private final OrderStorePickupRepository orderStorePickupRepository;
+  private final OrderPersistencePort orderPort;
+  private final OrderStorePickupPersistencePort orderStorePickupPort;
   private final OrderPickupNotificationService notificationService;
-  private final ApplicationEventPublisher eventPublisher;
+  private final ApplicationEventPublisherPort eventPublisherPort;
 
   @Transactional(readOnly = true)
   public List<MerchantStoreOrderResponse> getStoreOrders(UUID storeUid, String statusFilter) {
     if (storeUid == null) {
       throw new IllegalArgumentException("L'identifiant du commerce est obligatoire.");
     }
-    List<Order> orders = orderRepository.findSettledOrdersByStoreUid(storeUid);
+    List<Order> orders = orderPort.findSettledOrdersByStoreUid(storeUid);
     if (orders.isEmpty()) {
       return List.of();
     }
@@ -81,15 +88,19 @@ public class MerchantOrderPickupService {
                     .build());
     pickup.markReady(storeName, pickupDeadline, now);
 
-    OrderStorePickup savedPickup = orderStorePickupRepository.save(pickup);
+    OrderStorePickup savedPickup = orderStorePickupPort.save(pickup);
     MerchantStoreOrderResponse response =
         MerchantStoreOrderMapper.toMerchantResponse(order, storeUid, savedPickup);
 
     notificationService.recordCustomerNotification(
         order, storeUid, storeName, pickupDeadline, isDeadlineUpdate);
 
-    eventPublisher.publishEvent(
-        new OrderReadyForPickupEvent(
+    List<ReadyItem> readyItems =
+        response.items() == null
+            ? List.of()
+            : response.items().stream().map(MerchantOrderPickupService::toReadyItem).toList();
+    eventPublisherPort.publishOrderReadyForPickup(
+        new OrderReadyNotification(
             order.getOrderReference(),
             order.getCustomerId(),
             order.getCustomerEmail(),
@@ -98,10 +109,24 @@ public class MerchantOrderPickupService {
             storeName,
             pickupDeadline,
             response.storeSubtotal(),
-            response.items(),
+            readyItems,
             isDeadlineUpdate));
 
     return response;
+  }
+
+  private static ReadyItem toReadyItem(OrderItemResponse item) {
+    return new ReadyItem(
+        item.uid(),
+        item.storeUid(),
+        item.storeName(),
+        item.productUid(),
+        item.productName(),
+        item.unitPrice(),
+        item.quantity(),
+        item.totalPrice(),
+        item.itemType(),
+        item.pointsCost());
   }
 
   @Transactional
@@ -123,7 +148,7 @@ public class MerchantOrderPickupService {
     Instant now = Instant.now();
     if (!pickup.isPickedUp()) {
       pickup.markPickedUp(now);
-      pickup = orderStorePickupRepository.save(pickup);
+      pickup = orderStorePickupPort.save(pickup);
     }
 
     completeGlobalOrderIfAllStoresPickedUp(order, now);
@@ -149,8 +174,7 @@ public class MerchantOrderPickupService {
       return Map.of();
     }
     Map<Long, OrderStorePickup> map = new HashMap<>();
-    for (OrderStorePickup p :
-        orderStorePickupRepository.findByOrderIdInAndStoreUid(orderIds, storeUid)) {
+    for (OrderStorePickup p : orderStorePickupPort.findByOrderIdInAndStoreUid(orderIds, storeUid)) {
       if (p.getOrder() != null && p.getOrder().getId() != null) {
         map.put(p.getOrder().getId(), p);
       }
@@ -183,7 +207,7 @@ public class MerchantOrderPickupService {
 
   private Optional<OrderStorePickup> findExistingStorePickup(Order order, UUID storeUid) {
     return order.getId() != null
-        ? orderStorePickupRepository.findByOrderIdAndStoreUid(order.getId(), storeUid)
+        ? orderStorePickupPort.findByOrderIdAndStoreUid(order.getId(), storeUid)
         : Optional.empty();
   }
 
@@ -193,7 +217,7 @@ public class MerchantOrderPickupService {
       return;
     }
     Set<UUID> pickedUpStores =
-        orderStorePickupRepository.findByOrderId(order.getId()).stream()
+        orderStorePickupPort.findByOrderId(order.getId()).stream()
             .filter(OrderStorePickup::isPickedUp)
             .map(OrderStorePickup::getStoreUid)
             .filter(Objects::nonNull)
@@ -202,7 +226,7 @@ public class MerchantOrderPickupService {
     if (pickedUpStores.containsAll(distinctOrderStores)) {
       order.setStatus(OrderStatus.COMPLETED);
       order.setUpdatedAt(now);
-      orderRepository.save(order);
+      orderPort.save(order);
       if (log.isInfoEnabled()) {
         log.info(
             "All {} store(s) picked up for order {}; global order transitioned to COMPLETED.",
@@ -218,14 +242,14 @@ public class MerchantOrderPickupService {
     }
     String trimmed = identifier.trim();
     try {
-      Optional<Order> byUid = orderRepository.findByUid(UUID.fromString(trimmed));
+      Optional<Order> byUid = orderPort.findByUid(UUID.fromString(trimmed));
       if (byUid.isPresent()) {
         return byUid.get();
       }
     } catch (IllegalArgumentException ignored) {
       // Fallback to reference lookup
     }
-    return orderRepository
+    return orderPort
         .findByOrderReference(trimmed)
         .orElseThrow(
             () -> new OrderNotFoundException("Commande introuvable pour la référence " + trimmed));

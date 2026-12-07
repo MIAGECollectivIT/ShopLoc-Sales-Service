@@ -1,12 +1,12 @@
 package fr.miage.collectivit.salesservice.application.service;
 
-import fr.miage.collectivit.salesservice.client.LoyaltyRateClient;
-import fr.miage.collectivit.salesservice.client.StoreClient;
+import fr.miage.collectivit.salesservice.domain.model.StoreOffer;
+import fr.miage.collectivit.salesservice.domain.port.out.LoyaltyRatePort;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.dto.AppliedOfferDto;
 import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
 import fr.miage.collectivit.salesservice.dto.OfferEvaluationResult;
 import fr.miage.collectivit.salesservice.dto.OfferEvaluationResult.FreeProductGrant;
-import fr.miage.collectivit.salesservice.dto.StoreOfferDto;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -30,8 +30,8 @@ public class OfferEvaluationService {
   private static final String TYPE_FREE_PRODUCT = "FREE_PRODUCT";
   private static final String PROFILE_VFP_ONLY = "VFP_ONLY";
 
-  private final StoreClient storeClient;
-  private final LoyaltyRateClient loyaltyRateClient;
+  private final StoreGatewayPort storeGatewayPort;
+  private final LoyaltyRatePort loyaltyRatePort;
 
   public OfferEvaluationResult evaluate(List<CreateOrderItemRequest> items, String customerId) {
     if (items == null || items.isEmpty()) {
@@ -40,8 +40,8 @@ public class OfferEvaluationService {
 
     Map<UUID, StoreCartSummary> byStore = groupByStore(items);
     BigDecimal originalTotal = computeOriginalTotal(byStore);
-    Map<UUID, List<StoreOfferDto>> offersByStore = fetchOffersByStore(byStore);
-    boolean isVfp = hasAnyVfpOffer(offersByStore) && loyaltyRateClient.isUserVfp(customerId);
+    Map<UUID, List<StoreOffer>> offersByStore = fetchOffersByStore(byStore);
+    boolean isVfp = hasAnyVfpOffer(offersByStore) && loyaltyRatePort.isUserVfp(customerId);
     Instant now = Instant.now();
 
     EvaluationAccumulator acc = new EvaluationAccumulator();
@@ -83,15 +83,15 @@ public class OfferEvaluationService {
         .setScale(2, RoundingMode.HALF_UP);
   }
 
-  private Map<UUID, List<StoreOfferDto>> fetchOffersByStore(Map<UUID, StoreCartSummary> byStore) {
-    Map<UUID, List<StoreOfferDto>> offersByStore = new LinkedHashMap<>();
+  private Map<UUID, List<StoreOffer>> fetchOffersByStore(Map<UUID, StoreCartSummary> byStore) {
+    Map<UUID, List<StoreOffer>> offersByStore = new LinkedHashMap<>();
     for (UUID storeUid : byStore.keySet()) {
-      offersByStore.put(storeUid, storeClient.getActiveOffers(storeUid));
+      offersByStore.put(storeUid, storeGatewayPort.getActiveOffers(storeUid));
     }
     return offersByStore;
   }
 
-  private boolean hasAnyVfpOffer(Map<UUID, List<StoreOfferDto>> offersByStore) {
+  private boolean hasAnyVfpOffer(Map<UUID, List<StoreOffer>> offersByStore) {
     return offersByStore.values().stream()
         .flatMap(List::stream)
         .anyMatch(o -> PROFILE_VFP_ONLY.equalsIgnoreCase(o.targetProfile()));
@@ -100,12 +100,12 @@ public class OfferEvaluationService {
   private void evaluateStoreOffers(
       UUID storeUid,
       StoreCartSummary summary,
-      List<StoreOfferDto> storeOffers,
+      List<StoreOffer> storeOffers,
       boolean isVfp,
       Instant now,
       EvaluationAccumulator acc) {
     BestDiscount bestDiscount = null;
-    for (StoreOfferDto offer : storeOffers) {
+    for (StoreOffer offer : storeOffers) {
       if (!isEligible(offer, summary, isVfp, now)) {
         continue;
       }
@@ -122,7 +122,7 @@ public class OfferEvaluationService {
   }
 
   private void tryApplyFreeProduct(
-      UUID storeUid, StoreCartSummary summary, StoreOfferDto offer, EvaluationAccumulator acc) {
+      UUID storeUid, StoreCartSummary summary, StoreOffer offer, EvaluationAccumulator acc) {
     if (offer.freeProductUid() == null
         || offer.freeProductStock() == null
         || offer.freeProductStock() < 1) {
@@ -134,7 +134,7 @@ public class OfferEvaluationService {
   }
 
   private BestDiscount pickBetterDiscount(
-      StoreOfferDto offer, StoreCartSummary summary, BestDiscount currentBest) {
+      StoreOffer offer, StoreCartSummary summary, BestDiscount currentBest) {
     BigDecimal candidateDiscount = computeMonetaryDiscount(offer, summary);
     if (candidateDiscount.compareTo(BigDecimal.ZERO) <= 0) {
       return currentBest;
@@ -171,7 +171,7 @@ public class OfferEvaluationService {
   }
 
   private boolean isEligible(
-      StoreOfferDto offer, StoreCartSummary summary, boolean isVfp, Instant now) {
+      StoreOffer offer, StoreCartSummary summary, boolean isVfp, Instant now) {
     return offer != null
         && offer.active()
         && isWithinSchedule(offer, now)
@@ -179,17 +179,17 @@ public class OfferEvaluationService {
         && meetsThresholds(offer, summary);
   }
 
-  private boolean isWithinSchedule(StoreOfferDto offer, Instant now) {
+  private boolean isWithinSchedule(StoreOffer offer, Instant now) {
     boolean afterStart = offer.startsAt() == null || !now.isBefore(offer.startsAt());
     boolean beforeEnd = offer.endsAt() == null || !now.isAfter(offer.endsAt());
     return afterStart && beforeEnd;
   }
 
-  private boolean matchesProfile(StoreOfferDto offer, boolean isVfp) {
+  private boolean matchesProfile(StoreOffer offer, boolean isVfp) {
     return !PROFILE_VFP_ONLY.equalsIgnoreCase(offer.targetProfile()) || isVfp;
   }
 
-  private boolean meetsThresholds(StoreOfferDto offer, StoreCartSummary summary) {
+  private boolean meetsThresholds(StoreOffer offer, StoreCartSummary summary) {
     boolean meetsAmount =
         offer.minCartAmount() == null || summary.subtotal().compareTo(offer.minCartAmount()) >= 0;
     boolean meetsCount =
@@ -197,7 +197,7 @@ public class OfferEvaluationService {
     return meetsAmount && meetsCount;
   }
 
-  private BigDecimal computeMonetaryDiscount(StoreOfferDto offer, StoreCartSummary summary) {
+  private BigDecimal computeMonetaryDiscount(StoreOffer offer, StoreCartSummary summary) {
     if (offer.discountValue() == null || offer.discountValue().compareTo(BigDecimal.ZERO) <= 0) {
       return BigDecimal.ZERO;
     }
@@ -226,14 +226,14 @@ public class OfferEvaluationService {
       int totalQuantity,
       Map<UUID, BigDecimal> productSubtotals) {}
 
-  private record BestDiscount(StoreOfferDto offer, BigDecimal amount) {}
+  private record BestDiscount(StoreOffer offer, BigDecimal amount) {}
 
   private static final class EvaluationAccumulator {
     private BigDecimal totalDiscount = BigDecimal.ZERO;
     private final List<AppliedOfferDto> appliedOffers = new ArrayList<>();
     private final List<FreeProductGrant> freeProducts = new ArrayList<>();
 
-    void addMonetaryDiscount(UUID storeUid, StoreOfferDto offer, BigDecimal amount) {
+    void addMonetaryDiscount(UUID storeUid, StoreOffer offer, BigDecimal amount) {
       totalDiscount = totalDiscount.add(amount);
       appliedOffers.add(
           new AppliedOfferDto(
@@ -248,7 +248,7 @@ public class OfferEvaluationService {
               offer.targetProductName()));
     }
 
-    void addFreeProduct(UUID storeUid, String storeName, StoreOfferDto offer, String productName) {
+    void addFreeProduct(UUID storeUid, String storeName, StoreOffer offer, String productName) {
       appliedOffers.add(
           new AppliedOfferDto(
               offer.uid(),

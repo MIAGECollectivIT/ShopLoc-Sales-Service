@@ -1,6 +1,6 @@
 package fr.miage.collectivit.salesservice.dto;
 
-import fr.miage.collectivit.salesservice.model.PaymentTransaction;
+import fr.miage.collectivit.salesservice.domain.model.PaymentTransaction;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -24,14 +24,14 @@ public record UserPaymentTransactionResponse(
     @Schema(description = "Code d'autorisation bancaire", example = "AUTH-987654")
         String authorizationCode,
     @Schema(description = "Horodatage de création de la transaction (UTC)") Instant createdAt) {
-  public static UserPaymentTransactionResponse fromEntity(PaymentTransaction entity) {
+  public static UserPaymentTransactionResponse fromDomain(PaymentTransaction domain) {
     return new UserPaymentTransactionResponse(
-        entity.getTransactionId(),
-        entity.getReference(),
-        entity.getAmount(),
-        entity.getCurrency(),
-        entity.getStatus(),
-        entity.getAuthorizationCode(),
-        entity.getCreatedAt());
+        domain.getTransactionId(),
+        domain.getReference(),
+        domain.getAmount(),
+        domain.getCurrency(),
+        domain.getStatus(),
+        domain.getAuthorizationCode(),
+        domain.getCreatedAt());
   }
 }

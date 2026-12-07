@@ -1,6 +1,6 @@
 package fr.miage.collectivit.salesservice.dto;
 
-import fr.miage.collectivit.salesservice.model.Wallet;
+import fr.miage.collectivit.salesservice.domain.model.Wallet;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -36,11 +36,11 @@ public record WalletResponse(
     this(uid, userId, balance, currency, createdAt, updatedAt, null);
   }
 
-  public static WalletResponse fromEntity(Wallet wallet) {
-    return fromEntity(wallet, null);
+  public static WalletResponse fromDomain(Wallet wallet) {
+    return fromDomain(wallet, null);
   }
 
-  public static WalletResponse fromEntity(Wallet wallet, BigDecimal weeklyReloadRemaining) {
+  public static WalletResponse fromDomain(Wallet wallet, BigDecimal weeklyReloadRemaining) {
     return new WalletResponse(
         wallet.getUid(),
         wallet.getUserId(),

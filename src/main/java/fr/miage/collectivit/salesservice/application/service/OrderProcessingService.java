@@ -3,11 +3,32 @@ package fr.miage.collectivit.salesservice.application.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import fr.miage.collectivit.salesservice.client.LoyaltyHoldClient;
-import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
 import fr.miage.collectivit.salesservice.domain.exception.StoreServiceUnavailableException;
+import fr.miage.collectivit.salesservice.domain.model.DomainPage;
+import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
+import fr.miage.collectivit.salesservice.domain.model.LoyaltyHoldCommand;
+import fr.miage.collectivit.salesservice.domain.model.LoyaltyHoldCommand.HoldItem;
+import fr.miage.collectivit.salesservice.domain.model.LoyaltyHoldResult;
+import fr.miage.collectivit.salesservice.domain.model.LoyaltyHoldResult.ReservedGiftItem;
+import fr.miage.collectivit.salesservice.domain.model.Order;
+import fr.miage.collectivit.salesservice.domain.model.OrderItem;
+import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
+import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
+import fr.miage.collectivit.salesservice.domain.model.OrderStorePickup;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase;
+import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
+import fr.miage.collectivit.salesservice.domain.port.out.LoyaltyHoldPort;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.GiftItemBreakdown;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.OrderPaidMessage;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.StoreBreakdown;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderStorePickupPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.PaymentTransactionPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
+import fr.miage.collectivit.salesservice.domain.port.out.WalletTransactionPersistencePort;
 import fr.miage.collectivit.salesservice.dto.AppliedOfferDto;
 import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
 import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
@@ -17,21 +38,6 @@ import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
 import fr.miage.collectivit.salesservice.dto.OrderResponse;
 import fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse;
 import fr.miage.collectivit.salesservice.dto.PageResponse;
-import fr.miage.collectivit.salesservice.dto.event.OrderGiftItemBreakdown;
-import fr.miage.collectivit.salesservice.dto.event.OrderPaidKafkaEvent;
-import fr.miage.collectivit.salesservice.dto.event.StoreOrderBreakdown;
-import fr.miage.collectivit.salesservice.infrastructure.adapter.in.event.OrderPaidEvent;
-import fr.miage.collectivit.salesservice.model.Order;
-import fr.miage.collectivit.salesservice.model.OrderItem;
-import fr.miage.collectivit.salesservice.model.OrderItemType;
-import fr.miage.collectivit.salesservice.model.OrderStatus;
-import fr.miage.collectivit.salesservice.model.OrderStorePickup;
-import fr.miage.collectivit.salesservice.model.WalletTransactionType;
-import fr.miage.collectivit.salesservice.repository.OrderRepository;
-import fr.miage.collectivit.salesservice.repository.OrderStorePickupRepository;
-import fr.miage.collectivit.salesservice.repository.PaymentTransactionRepository;
-import fr.miage.collectivit.salesservice.repository.WalletTransactionRepository;
-import fr.miage.collectivit.salesservice.security.UserRole;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -52,9 +58,6 @@ import java.util.concurrent.CompletionException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,16 +81,17 @@ import org.springframework.transaction.support.TransactionTemplate;
   "PMD.NPathComplexity",
   "PMD.AvoidCatchingGenericException"
 })
-public class OrderProcessingService {
+public class OrderProcessingService implements ManageOrdersUseCase {
 
   public static final Duration DEFAULT_LOCK_DURATION = Duration.ofMinutes(30);
   private static final int SINGLE_ITEM_COUNT = 1;
+  private static final String ROLE_ADMIN = "ADMIN";
 
-  private final OrderRepository orderRepository;
-  private final StoreClient storeClient;
-  private final ApplicationEventPublisher applicationEventPublisher;
-  private final PaymentTransactionRepository paymentTransactionRepository;
-  private final WalletTransactionRepository walletTransactionRepository;
+  private final OrderPersistencePort orderRepository;
+  private final StoreGatewayPort storeClient;
+  private final ApplicationEventPublisherPort applicationEventPublisher;
+  private final PaymentTransactionPersistencePort paymentTransactionRepository;
+  private final WalletTransactionPersistencePort walletTransactionRepository;
 
   @Autowired(required = false)
   private TransactionTemplate transactionTemplate;
@@ -96,10 +100,10 @@ public class OrderProcessingService {
   private OfferEvaluationService offerEvaluationService;
 
   @Autowired(required = false)
-  private LoyaltyHoldClient loyaltyHoldClient;
+  private LoyaltyHoldPort loyaltyHoldClient;
 
   @Autowired(required = false)
-  private OrderStorePickupRepository orderStorePickupRepository;
+  private OrderStorePickupPersistencePort orderStorePickupRepository;
 
   private static final ObjectMapper OFFER_MAPPER = new ObjectMapper();
 
@@ -219,16 +223,13 @@ public class OrderProcessingService {
     if (customerId == null || customerId.isBlank()) {
       throw new ForbiddenException("Authentification requise pour commander un cadeau fidélité.");
     }
-    List<LoyaltyHoldClient.HoldItemRequest> holdItems =
+    List<HoldItem> holdItems =
         giftItems.stream()
-            .map(
-                i ->
-                    new LoyaltyHoldClient.HoldItemRequest(
-                        i.storeUid(), i.productUid(), i.quantity()))
+            .map(i -> new HoldItem(i.storeUid(), i.productUid(), i.quantity()))
             .toList();
-    LoyaltyHoldClient.HoldResponse hold =
+    LoyaltyHoldResult hold =
         loyaltyHoldClient.createHold(
-            new LoyaltyHoldClient.CreateHoldRequest(
+            new LoyaltyHoldCommand(
                 order.getOrderReference(), customerId, order.getExpiresAt(), holdItems));
     if (hold == null || hold.items() == null) {
       if (hold != null) {
@@ -238,7 +239,7 @@ public class OrderProcessingService {
           "Loyalty service returned an empty hold response for gift reservation");
     }
     Map<UUID, Integer> unitCostByGift = new LinkedHashMap<>();
-    for (LoyaltyHoldClient.HoldItemResponse hItem : hold.items()) {
+    for (ReservedGiftItem hItem : hold.items()) {
       if (hItem.giftUid() != null) {
         unitCostByGift.put(hItem.giftUid(), hItem.unitPointsCost());
       }
@@ -261,6 +262,7 @@ public class OrderProcessingService {
     return true;
   }
 
+  @Override
   @Transactional(readOnly = true)
   public boolean hasCustomerPurchasedInStore(String userId, UUID storeUid) {
     if (userId == null || userId.isBlank() || storeUid == null) {
@@ -269,6 +271,7 @@ public class OrderProcessingService {
     return orderRepository.existsSettledOrderForCustomerAndStore(userId.trim(), storeUid);
   }
 
+  @Override
   @Transactional(readOnly = true)
   public List<UUID> getCustomerPurchasedStoreUids(String userId) {
     if (userId == null || userId.isBlank()) {
@@ -374,7 +377,7 @@ public class OrderProcessingService {
   @Transactional(readOnly = true)
   public List<OrderResponse> getOrders(String callerUserId, String callerRole) {
     List<Order> orders;
-    if (UserRole.ADMIN.name().equalsIgnoreCase(callerRole)) {
+    if (ROLE_ADMIN.equalsIgnoreCase(callerRole)) {
       orders = orderRepository.findAll();
     } else if (callerUserId != null && !callerUserId.isBlank()) {
       orders = orderRepository.findByCustomerIdOrderByCreatedAtDesc(callerUserId);
@@ -389,19 +392,27 @@ public class OrderProcessingService {
 
   @Transactional(readOnly = true)
   public PageResponse<OrderResponse> getOrders(
-      String callerUserId, String callerRole, Pageable pageable) {
-    Page<Order> orders;
-    if (UserRole.ADMIN.name().equalsIgnoreCase(callerRole)) {
-      orders = orderRepository.findAll(pageable);
+      String callerUserId, String callerRole, DomainPageRequest pageRequest) {
+    DomainPage<Order> orders;
+    if (ROLE_ADMIN.equalsIgnoreCase(callerRole)) {
+      orders = orderRepository.findAll(pageRequest);
     } else if (callerUserId != null && !callerUserId.isBlank()) {
-      orders = orderRepository.findByCustomerIdOrderByCreatedAtDesc(callerUserId, pageable);
+      orders = orderRepository.findByCustomerIdOrderByCreatedAtDesc(callerUserId, pageRequest);
     } else {
-      orders = Page.empty(pageable);
+      orders = new DomainPage<>(List.of(), pageRequest.page(), pageRequest.size(), 0, 0);
     }
-    Map<Long, Map<UUID, OrderStorePickup>> pickupsByOrder =
-        loadPickupsForOrders(orders.getContent());
+    Map<Long, Map<UUID, OrderStorePickup>> pickupsByOrder = loadPickupsForOrders(orders.content());
+    List<OrderResponse> mapped =
+        orders.content().stream()
+            .map(o -> mapToResponse(o, pickupsByOrder.getOrDefault(o.getId(), Map.of())))
+            .toList();
     return PageResponse.from(
-        orders.map(o -> mapToResponse(o, pickupsByOrder.getOrDefault(o.getId(), Map.of()))));
+        new DomainPage<>(
+            mapped,
+            orders.pageNumber(),
+            orders.pageSize(),
+            orders.totalElements(),
+            orders.totalPages()));
   }
 
   @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
@@ -422,6 +433,12 @@ public class OrderProcessingService {
       }
     }
     return result;
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<Order> resolveDomainOrder(String identifier) {
+    return resolveOrder(identifier);
   }
 
   @Transactional(readOnly = true)
@@ -446,6 +463,7 @@ public class OrderProcessingService {
     return Optional.empty();
   }
 
+  @Override
   @Transactional(readOnly = true)
   public void verifyOrderPaymentSettled(String orderReference) {
     Order order =
@@ -524,6 +542,7 @@ public class OrderProcessingService {
   }
 
   /** Marks the receipt email as sent for the given order reference inside a transaction. */
+  @Override
   @Transactional
   public void markReceiptSent(String orderReference) {
     resolveOrder(orderReference)
@@ -572,9 +591,8 @@ public class OrderProcessingService {
     Order updated = orderRepository.save(order);
 
     if (status == OrderStatus.PAID) {
-      OrderPaidKafkaEvent kafkaEvent = buildKafkaOrderPaidEvent(updated);
-      applicationEventPublisher.publishEvent(
-          new OrderPaidEvent(updated.getOrderReference(), kafkaEvent));
+      OrderPaidMessage kafkaMessage = buildOrderPaidMessage(updated);
+      applicationEventPublisher.publishOrderPaid(updated.getOrderReference(), kafkaMessage);
     }
 
     if (log.isInfoEnabled()) {
@@ -587,6 +605,7 @@ public class OrderProcessingService {
    * Periodically expires PENDING_PAYMENT orders whose lock window has elapsed and releases their
    * reserved stock in Store Service.
    */
+  @Override
   @Scheduled(fixedDelay = 60_000L)
   @Transactional
   public void expirePendingOrders() {
@@ -884,11 +903,11 @@ public class OrderProcessingService {
     return "CMD-CC-" + datePart + "-" + randomSuffix;
   }
 
-  private OrderPaidKafkaEvent buildKafkaOrderPaidEvent(Order order) {
-    List<StoreOrderBreakdown> breakdowns = computeStoreBreakdowns(order.getItems());
-    List<OrderGiftItemBreakdown> gifts = extractGiftBreakdowns(order.getItems());
+  private OrderPaidMessage buildOrderPaidMessage(Order order) {
+    List<StoreBreakdown> breakdowns = computeStoreBreakdowns(order.getItems());
+    List<GiftItemBreakdown> gifts = extractGiftBreakdowns(order.getItems());
     int totalPoints = order.getTotalPointsCost() != null ? order.getTotalPointsCost() : 0;
-    return new OrderPaidKafkaEvent(
+    return new OrderPaidMessage(
         order.getOrderReference(),
         order.getCustomerId(),
         order.getClientCode(),
@@ -900,7 +919,7 @@ public class OrderProcessingService {
         gifts);
   }
 
-  private List<OrderGiftItemBreakdown> extractGiftBreakdowns(List<OrderItem> items) {
+  private List<GiftItemBreakdown> extractGiftBreakdowns(List<OrderItem> items) {
     if (items == null || items.isEmpty()) {
       return Collections.emptyList();
     }
@@ -908,7 +927,7 @@ public class OrderProcessingService {
         .filter(item -> item.getItemType() == OrderItemType.GIFT)
         .map(
             item ->
-                new OrderGiftItemBreakdown(
+                new GiftItemBreakdown(
                     item.getStoreUid(),
                     item.getProductUid(),
                     item.getProductName(),
@@ -917,7 +936,7 @@ public class OrderProcessingService {
         .toList();
   }
 
-  private List<StoreOrderBreakdown> computeStoreBreakdowns(List<OrderItem> items) {
+  private List<StoreBreakdown> computeStoreBreakdowns(List<OrderItem> items) {
     if (items == null || items.isEmpty()) {
       return Collections.emptyList();
     }
@@ -934,11 +953,11 @@ public class OrderProcessingService {
         storeNames.putIfAbsent(storeUid, item.getStoreName());
       }
     }
-    List<StoreOrderBreakdown> breakdowns = new ArrayList<>();
+    List<StoreBreakdown> breakdowns = new ArrayList<>();
     storeAmounts.forEach(
         (storeUid, amount) -> {
           if (amount.compareTo(BigDecimal.ZERO) > 0) {
-            breakdowns.add(new StoreOrderBreakdown(storeUid, storeNames.get(storeUid), amount));
+            breakdowns.add(new StoreBreakdown(storeUid, storeNames.get(storeUid), amount));
           }
         });
     return breakdowns;

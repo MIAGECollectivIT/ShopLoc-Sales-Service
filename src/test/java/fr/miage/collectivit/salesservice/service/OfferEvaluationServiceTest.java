@@ -5,11 +5,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import fr.miage.collectivit.salesservice.application.service.OfferEvaluationService;
-import fr.miage.collectivit.salesservice.client.LoyaltyRateClient;
-import fr.miage.collectivit.salesservice.client.StoreClient;
+import fr.miage.collectivit.salesservice.domain.model.StoreOffer;
+import fr.miage.collectivit.salesservice.domain.port.out.LoyaltyRatePort;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
 import fr.miage.collectivit.salesservice.dto.OfferEvaluationResult;
-import fr.miage.collectivit.salesservice.dto.StoreOfferDto;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -23,8 +23,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class OfferEvaluationServiceTest {
 
-  @Mock private StoreClient storeClient;
-  @Mock private LoyaltyRateClient loyaltyRateClient;
+  @Mock private StoreGatewayPort storeClient;
+  @Mock private LoyaltyRatePort loyaltyRateClient;
 
   @InjectMocks private OfferEvaluationService offerEvaluationService;
 
@@ -38,8 +38,8 @@ class OfferEvaluationServiceTest {
         new CreateOrderItemRequest(
             storeUid, "Boulangerie", productUid, "Pain", new BigDecimal("10.00"), 3);
 
-    StoreOfferDto smallFixed =
-        new StoreOfferDto(
+    StoreOffer smallFixed =
+        new StoreOffer(
             UUID.randomUUID(),
             storeUid,
             "-2€",
@@ -58,8 +58,8 @@ class OfferEvaluationServiceTest {
             null,
             null);
 
-    StoreOfferDto betterPercent =
-        new StoreOfferDto(
+    StoreOffer betterPercent =
+        new StoreOffer(
             UUID.randomUUID(),
             storeUid,
             "-20%",
@@ -100,8 +100,8 @@ class OfferEvaluationServiceTest {
         new CreateOrderItemRequest(
             storeUid, "Épicerie", productUid, "Huile", new BigDecimal("20.00"), 1);
 
-    StoreOfferDto vfpOffer =
-        new StoreOfferDto(
+    StoreOffer vfpOffer =
+        new StoreOffer(
             UUID.randomUUID(),
             storeUid,
             "-5€ VFP",
@@ -148,8 +148,8 @@ class OfferEvaluationServiceTest {
         new CreateOrderItemRequest(
             storeUid, "Pâtisserie", productUid, "Tartelette", new BigDecimal("4.00"), 3);
 
-    StoreOfferDto freeOfferInStock =
-        new StoreOfferDto(
+    StoreOffer freeOfferInStock =
+        new StoreOffer(
             UUID.randomUUID(),
             storeUid,
             "Brioche offerte dès 3 articles",
@@ -168,8 +168,8 @@ class OfferEvaluationServiceTest {
             null,
             null);
 
-    StoreOfferDto freeOfferOutOfStock =
-        new StoreOfferDto(
+    StoreOffer freeOfferOutOfStock =
+        new StoreOffer(
             UUID.randomUUID(),
             storeUid,
             "Macaron offert (rupture)",
@@ -214,8 +214,8 @@ class OfferEvaluationServiceTest {
         new CreateOrderItemRequest(
             storeUid, "Boucherie", entrecoteUid, "Entrecôte", new BigDecimal("20.00"), 1);
 
-    StoreOfferDto steakOffer =
-        new StoreOfferDto(
+    StoreOffer steakOffer =
+        new StoreOffer(
             UUID.randomUUID(),
             storeUid,
             "-25% sur le steak haché",

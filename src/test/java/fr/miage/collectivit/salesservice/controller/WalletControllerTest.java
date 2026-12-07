@@ -10,13 +10,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.miage.collectivit.salesservice.application.service.WalletService;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
 import fr.miage.collectivit.salesservice.dto.WalletDebitRequest;
 import fr.miage.collectivit.salesservice.dto.WalletReloadRequest;
 import fr.miage.collectivit.salesservice.dto.WalletResponse;
 import fr.miage.collectivit.salesservice.dto.WalletTransactionResponse;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExceptionHandler;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.WalletController;
-import fr.miage.collectivit.salesservice.model.WalletTransactionType;
 import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
 import fr.miage.collectivit.salesservice.security.UserRole;
 import java.math.BigDecimal;

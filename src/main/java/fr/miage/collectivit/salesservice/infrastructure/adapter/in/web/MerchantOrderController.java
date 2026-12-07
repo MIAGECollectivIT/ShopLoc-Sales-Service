@@ -1,8 +1,8 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
 import fr.miage.collectivit.salesservice.application.service.MerchantOrderPickupService;
-import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.dto.MerchantStoreOrderResponse;
 import fr.miage.collectivit.salesservice.dto.ValidateStoreOrderPickupRequest;
 import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
@@ -34,7 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class MerchantOrderController {
 
   private final MerchantOrderPickupService merchantOrderPickupService;
-  private final StoreClient storeClient;
+  private final StoreGatewayPort storeGatewayPort;
 
   @GetMapping
   @RequiresRole({UserRole.MERCHANT, UserRole.ADMIN})
@@ -86,7 +86,7 @@ public class MerchantOrderController {
       return;
     }
     String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
-    Set<UUID> ownedStores = storeClient.getMerchantStoreUids(rawToken);
+    Set<UUID> ownedStores = storeGatewayPort.getMerchantStoreUids(rawToken);
     if (!ownedStores.contains(storeUid)) {
       throw new ForbiddenException(
           "Accès refusé : vous ne pouvez gérer que les commandes de vos propres commerces.");

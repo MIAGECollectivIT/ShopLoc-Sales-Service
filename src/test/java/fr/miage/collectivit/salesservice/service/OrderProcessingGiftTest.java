@@ -7,15 +7,18 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import fr.miage.collectivit.salesservice.application.service.OrderProcessingService;
-import fr.miage.collectivit.salesservice.client.LoyaltyHoldClient;
-import fr.miage.collectivit.salesservice.client.StoreClient;
+import fr.miage.collectivit.salesservice.domain.model.LoyaltyHoldResult;
+import fr.miage.collectivit.salesservice.domain.model.LoyaltyHoldResult.ReservedGiftItem;
+import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
+import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
+import fr.miage.collectivit.salesservice.domain.port.out.LoyaltyHoldPort;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.PaymentTransactionPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
+import fr.miage.collectivit.salesservice.domain.port.out.WalletTransactionPersistencePort;
 import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
 import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
 import fr.miage.collectivit.salesservice.dto.OrderResponse;
-import fr.miage.collectivit.salesservice.model.OrderItemType;
-import fr.miage.collectivit.salesservice.repository.OrderRepository;
-import fr.miage.collectivit.salesservice.repository.PaymentTransactionRepository;
-import fr.miage.collectivit.salesservice.repository.WalletTransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -25,18 +28,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class OrderProcessingGiftTest {
 
-  @Mock private OrderRepository orderRepository;
-  @Mock private StoreClient storeClient;
-  @Mock private ApplicationEventPublisher applicationEventPublisher;
-  @Mock private PaymentTransactionRepository paymentTransactionRepository;
-  @Mock private WalletTransactionRepository walletTransactionRepository;
-  @Mock private LoyaltyHoldClient loyaltyHoldClient;
+  @Mock private OrderPersistencePort orderRepository;
+  @Mock private StoreGatewayPort storeClient;
+  @Mock private ApplicationEventPublisherPort applicationEventPublisher;
+  @Mock private PaymentTransactionPersistencePort paymentTransactionRepository;
+  @Mock private WalletTransactionPersistencePort walletTransactionRepository;
+  @Mock private LoyaltyHoldPort loyaltyHoldClient;
 
   private OrderProcessingService service;
 
@@ -62,14 +64,14 @@ class OrderProcessingGiftTest {
         .thenReturn(java.util.Optional.of(new BigDecimal("10.00")));
     when(loyaltyHoldClient.createHold(any()))
         .thenReturn(
-            new LoyaltyHoldClient.HoldResponse(
+            new LoyaltyHoldResult(
                 UUID.randomUUID(),
                 "CMD-1",
                 "user-1",
                 new BigDecimal("150.0"),
                 "ACTIVE",
                 Instant.now().plusSeconds(1800),
-                List.of(new LoyaltyHoldClient.HoldItemResponse(storeUid, giftUid, "Mug", 150, 1))));
+                List.of(new ReservedGiftItem(storeUid, giftUid, "Mug", 150, 1))));
     when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
     OrderResponse response =

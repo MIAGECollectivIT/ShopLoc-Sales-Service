@@ -1,6 +1,6 @@
 package fr.miage.collectivit.salesservice.dto;
 
-import fr.miage.collectivit.salesservice.model.PaymentTransaction;
+import fr.miage.collectivit.salesservice.domain.model.PaymentTransaction;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 
@@ -22,15 +22,15 @@ public record PaymentAuthorizationResponse(
         String timestamp,
     @Schema(description = "Applied business rule", example = "RG001") String rule) {
 
-  public static PaymentAuthorizationResponse fromEntity(PaymentTransaction entity) {
+  public static PaymentAuthorizationResponse fromDomain(PaymentTransaction domain) {
     return new PaymentAuthorizationResponse(
-        entity.getStatus(),
-        entity.getAuthorizationCode(),
-        entity.getTransactionId(),
-        entity.getAmount(),
-        entity.getCurrency(),
-        entity.getReference(),
-        entity.getCreatedAtIso(),
+        domain.getStatus(),
+        domain.getAuthorizationCode(),
+        domain.getTransactionId(),
+        domain.getAmount(),
+        domain.getCurrency(),
+        domain.getReference(),
+        domain.getCreatedAtIso(),
         PaymentTransaction.RG001_RULE_CODE);
   }
 }

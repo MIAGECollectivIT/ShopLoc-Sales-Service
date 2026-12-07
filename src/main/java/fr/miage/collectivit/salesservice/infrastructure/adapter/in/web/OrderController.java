@@ -1,7 +1,10 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
 import fr.miage.collectivit.salesservice.application.service.OrderProcessingService;
+import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
+import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
 import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
 import fr.miage.collectivit.salesservice.dto.OfferEvaluationResult;
 import fr.miage.collectivit.salesservice.dto.OrderResponse;
@@ -9,7 +12,6 @@ import fr.miage.collectivit.salesservice.dto.PageResponse;
 import fr.miage.collectivit.salesservice.dto.UpdateOrderStatusRequest;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptEmailService;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptPdfService;
-import fr.miage.collectivit.salesservice.model.OrderStatus;
 import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
 import fr.miage.collectivit.salesservice.security.RequiresRole;
 import fr.miage.collectivit.salesservice.security.UserRole;
@@ -59,7 +61,7 @@ public class OrderController {
   private final OrderProcessingService orderProcessingService;
   private final ReceiptPdfService receiptPdfService;
   private final ReceiptEmailService receiptEmailService;
-  private final fr.miage.collectivit.salesservice.client.StoreClient storeClient;
+  private final StoreClient storeClient;
 
   @PostMapping
   @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
@@ -176,7 +178,9 @@ public class OrderController {
     String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
 
-    return ResponseEntity.ok(orderProcessingService.getOrders(userId, role, pageable));
+    return ResponseEntity.ok(
+        orderProcessingService.getOrders(
+            userId, role, new DomainPageRequest(pageable.getPageNumber(), pageable.getPageSize())));
   }
 
   @GetMapping("/{reference}")

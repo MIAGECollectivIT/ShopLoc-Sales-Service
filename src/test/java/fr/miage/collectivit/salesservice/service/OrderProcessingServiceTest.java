@@ -9,23 +9,23 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import fr.miage.collectivit.salesservice.application.service.OrderProcessingService;
-import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
 import fr.miage.collectivit.salesservice.domain.exception.StoreServiceUnavailableException;
+import fr.miage.collectivit.salesservice.domain.model.Order;
+import fr.miage.collectivit.salesservice.domain.model.OrderItem;
+import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
+import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.OrderPaidMessage;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.PaymentTransactionPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
+import fr.miage.collectivit.salesservice.domain.port.out.WalletTransactionPersistencePort;
 import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
 import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
 import fr.miage.collectivit.salesservice.dto.OrderResponse;
 import fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse;
-import fr.miage.collectivit.salesservice.dto.event.OrderPaidKafkaEvent;
-import fr.miage.collectivit.salesservice.infrastructure.adapter.in.event.OrderPaidEvent;
-import fr.miage.collectivit.salesservice.model.Order;
-import fr.miage.collectivit.salesservice.model.OrderItem;
-import fr.miage.collectivit.salesservice.model.OrderStatus;
-import fr.miage.collectivit.salesservice.model.WalletTransactionType;
-import fr.miage.collectivit.salesservice.repository.OrderRepository;
-import fr.miage.collectivit.salesservice.repository.PaymentTransactionRepository;
-import fr.miage.collectivit.salesservice.repository.WalletTransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -40,17 +40,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("OrderProcessingService Unit Tests (SLE-186)")
 class OrderProcessingServiceTest {
 
-  @Mock private OrderRepository orderRepository;
-  @Mock private StoreClient storeClient;
-  @Mock private ApplicationEventPublisher applicationEventPublisher;
-  @Mock private PaymentTransactionRepository paymentTransactionRepository;
-  @Mock private WalletTransactionRepository walletTransactionRepository;
+  @Mock private OrderPersistencePort orderRepository;
+  @Mock private StoreGatewayPort storeClient;
+  @Mock private ApplicationEventPublisherPort applicationEventPublisher;
+  @Mock private PaymentTransactionPersistencePort paymentTransactionRepository;
+  @Mock private WalletTransactionPersistencePort walletTransactionRepository;
 
   private static final UUID STORE_UID_1 = UUID.fromString("11111111-1111-1111-1111-111111111001");
   private static final UUID STORE_UID_2 = UUID.fromString("11111111-1111-1111-1111-111111111002");
@@ -322,10 +321,10 @@ class OrderProcessingServiceTest {
 
     orderProcessingService.updateOrderStatus("CMD-CC-PAID-001", "PAID");
 
-    ArgumentCaptor<OrderPaidEvent> captor = ArgumentCaptor.forClass(OrderPaidEvent.class);
-    verify(applicationEventPublisher).publishEvent(captor.capture());
+    ArgumentCaptor<OrderPaidMessage> captor = ArgumentCaptor.forClass(OrderPaidMessage.class);
+    verify(applicationEventPublisher).publishOrderPaid(any(), captor.capture());
 
-    OrderPaidKafkaEvent captured = captor.getValue().kafkaEvent();
+    OrderPaidMessage captured = captor.getValue();
     assertThat(captured).isNotNull();
     assertThat(captured.orderReference()).isEqualTo("CMD-CC-PAID-001");
     assertThat(captured.customerId()).isEqualTo("user-777");

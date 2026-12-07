@@ -9,16 +9,17 @@ import static org.mockito.Mockito.when;
 
 import fr.miage.collectivit.salesservice.application.service.MerchantOrderPickupService;
 import fr.miage.collectivit.salesservice.application.service.OrderPickupNotificationService;
+import fr.miage.collectivit.salesservice.domain.model.Order;
+import fr.miage.collectivit.salesservice.domain.model.OrderItem;
+import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
+import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
+import fr.miage.collectivit.salesservice.domain.model.OrderStorePickup;
+import fr.miage.collectivit.salesservice.domain.model.StorePickupStatus;
+import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
+import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort.OrderReadyNotification;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderStorePickupPersistencePort;
 import fr.miage.collectivit.salesservice.dto.MerchantStoreOrderResponse;
-import fr.miage.collectivit.salesservice.infrastructure.adapter.in.event.OrderReadyForPickupEvent;
-import fr.miage.collectivit.salesservice.model.Order;
-import fr.miage.collectivit.salesservice.model.OrderItem;
-import fr.miage.collectivit.salesservice.model.OrderItemType;
-import fr.miage.collectivit.salesservice.model.OrderStatus;
-import fr.miage.collectivit.salesservice.model.OrderStorePickup;
-import fr.miage.collectivit.salesservice.model.StorePickupStatus;
-import fr.miage.collectivit.salesservice.repository.OrderRepository;
-import fr.miage.collectivit.salesservice.repository.OrderStorePickupRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -33,7 +34,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("MerchantOrderPickupService Unit Tests (SLE-52)")
@@ -44,10 +44,10 @@ class MerchantOrderPickupServiceTest {
   private static final UUID PROD_1 = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final UUID PROD_2 = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
 
-  @Mock private OrderRepository orderRepository;
-  @Mock private OrderStorePickupRepository orderStorePickupRepository;
+  @Mock private OrderPersistencePort orderRepository;
+  @Mock private OrderStorePickupPersistencePort orderStorePickupRepository;
   @Mock private OrderPickupNotificationService notificationService;
-  @Mock private ApplicationEventPublisher eventPublisher;
+  @Mock private ApplicationEventPublisherPort eventPublisher;
 
   private MerchantOrderPickupService service;
 
@@ -155,10 +155,10 @@ class MerchantOrderPickupServiceTest {
     verify(notificationService)
         .recordCustomerNotification(order, STORE_A, "Boulangerie du Centre", deadline, false);
 
-    ArgumentCaptor<OrderReadyForPickupEvent> eventCaptor =
-        ArgumentCaptor.forClass(OrderReadyForPickupEvent.class);
-    verify(eventPublisher).publishEvent(eventCaptor.capture());
-    OrderReadyForPickupEvent published = eventCaptor.getValue();
+    ArgumentCaptor<OrderReadyNotification> eventCaptor =
+        ArgumentCaptor.forClass(OrderReadyNotification.class);
+    verify(eventPublisher).publishOrderReadyForPickup(eventCaptor.capture());
+    OrderReadyNotification published = eventCaptor.getValue();
     assertThat(published.orderReference()).isEqualTo("CMD-CC-20261207-0002");
     assertThat(published.storeUid()).isEqualTo(STORE_A);
     assertThat(published.pickupDeadline()).isEqualTo(deadline);
@@ -202,9 +202,9 @@ class MerchantOrderPickupServiceTest {
         .recordCustomerNotification(
             order, STORE_A, "Boulangerie du Centre", extendedDeadline, true);
 
-    ArgumentCaptor<OrderReadyForPickupEvent> eventCaptor =
-        ArgumentCaptor.forClass(OrderReadyForPickupEvent.class);
-    verify(eventPublisher).publishEvent(eventCaptor.capture());
+    ArgumentCaptor<OrderReadyNotification> eventCaptor =
+        ArgumentCaptor.forClass(OrderReadyNotification.class);
+    verify(eventPublisher).publishOrderReadyForPickup(eventCaptor.capture());
     assertThat(eventCaptor.getValue().deadlineUpdated()).isTrue();
   }
 
@@ -221,7 +221,7 @@ class MerchantOrderPickupServiceTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("futur");
 
-    verify(eventPublisher, never()).publishEvent(any());
+    verify(eventPublisher, never()).publishOrderReadyForPickup(any());
   }
 
   @Test
