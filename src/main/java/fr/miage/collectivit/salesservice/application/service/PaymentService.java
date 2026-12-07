@@ -23,7 +23,6 @@ import java.util.Locale;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -161,13 +160,8 @@ public class PaymentService implements ProcessPaymentUseCase {
 
   @Transactional(readOnly = true)
   public PageResponse<UserPaymentTransactionResponse> getUserTransactions(
-      String userId, Instant from, Instant to, Pageable pageable) {
-    DomainPage<PaymentTransaction> page =
-        findUserApprovedPayments(
-            userId,
-            from,
-            to,
-            new DomainPageRequest(pageable.getPageNumber(), pageable.getPageSize()));
+      String userId, Instant from, Instant to, DomainPageRequest pageRequest) {
+    DomainPage<PaymentTransaction> page = findUserApprovedPayments(userId, from, to, pageRequest);
     List<UserPaymentTransactionResponse> content =
         page.content().stream().map(UserPaymentTransactionResponse::fromDomain).toList();
     return new PageResponse<>(

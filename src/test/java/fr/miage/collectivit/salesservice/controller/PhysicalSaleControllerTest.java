@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import fr.miage.collectivit.salesservice.application.service.PhysicalSaleService;
-import fr.miage.collectivit.salesservice.client.StoreClient;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.dto.PhysicalSaleRequest;
 import fr.miage.collectivit.salesservice.dto.PhysicalSaleResponse;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExceptionHandler;
@@ -36,7 +36,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class PhysicalSaleControllerTest {
 
   @Mock private PhysicalSaleService physicalSaleService;
-  @Mock private StoreClient storeClient;
+  @Mock private StoreGatewayPort storeClient;
 
   private MockMvc mockMvc;
   private ObjectMapper objectMapper;

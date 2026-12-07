@@ -59,4 +59,32 @@ public class Order {
     }
     return uids;
   }
+
+  public boolean isTerminal() {
+    return this.status == OrderStatus.CANCELLED || this.status == OrderStatus.COMPLETED;
+  }
+
+  public boolean shouldReleaseStockOnTransition(OrderStatus newStatus) {
+    boolean isCancelledOrExpired =
+        newStatus == OrderStatus.CANCELLED || newStatus == OrderStatus.EXPIRED;
+    boolean wasPendingOrPaid =
+        this.status == OrderStatus.PENDING_PAYMENT || this.status == OrderStatus.PAID;
+    return wasPendingOrPaid && isCancelledOrExpired;
+  }
+
+  /**
+   * Transitions the order to {@code newStatus} if allowed; returns false if already in that status.
+   */
+  public boolean transitionTo(OrderStatus newStatus, Instant now) {
+    if (this.status == newStatus) {
+      return false;
+    }
+    if (isTerminal()) {
+      throw new IllegalStateException(
+          "Cannot change status of an order that is already " + this.status);
+    }
+    this.status = newStatus;
+    this.updatedAt = now;
+    return true;
+  }
 }

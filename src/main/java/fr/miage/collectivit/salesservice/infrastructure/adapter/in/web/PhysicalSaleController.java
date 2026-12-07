@@ -1,8 +1,8 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
 import fr.miage.collectivit.salesservice.application.service.PhysicalSaleService;
-import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.dto.PhysicalSaleRequest;
 import fr.miage.collectivit.salesservice.dto.PhysicalSaleResponse;
 import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
@@ -35,7 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PhysicalSaleController {
 
   private final PhysicalSaleService physicalSaleService;
-  private final StoreClient storeClient;
+  private final StoreGatewayPort storeClient;
 
   @PostMapping
   @RequiresRole({UserRole.MERCHANT, UserRole.ADMIN})

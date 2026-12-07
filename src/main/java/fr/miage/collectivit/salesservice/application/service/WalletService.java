@@ -1,6 +1,5 @@
 package fr.miage.collectivit.salesservice.application.service;
 
-import fr.miage.collectivit.salesservice.domain.exception.InsufficientWalletBalanceException;
 import fr.miage.collectivit.salesservice.domain.model.DomainPage;
 import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
 import fr.miage.collectivit.salesservice.domain.model.Wallet;
@@ -26,7 +25,6 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -191,8 +189,7 @@ public class WalletService implements ManageWalletUseCase {
       throw ex;
     }
 
-    BigDecimal newBalance = wallet.getBalance().add(amount).setScale(2, RoundingMode.HALF_UP);
-    wallet.setBalance(newBalance);
+    BigDecimal newBalance = wallet.credit(amount);
     Wallet savedWallet = walletPort.save(wallet);
 
     // Record the audit transaction (SLE-18)
@@ -276,15 +273,7 @@ public class WalletService implements ManageWalletUseCase {
 
     // Debit the wallet with row-level pessimistic locking
     Wallet wallet = getOrCreateWalletEntityForUpdate(userId);
-    if (wallet.getBalance().compareTo(amount) < 0) {
-      throw new InsufficientWalletBalanceException(
-          "Solde insuffisant sur votre porte-monnaie (solde disponible : "
-              + wallet.getBalance()
-              + " €)");
-    }
-
-    BigDecimal newBalance = wallet.getBalance().subtract(amount).setScale(2, RoundingMode.HALF_UP);
-    wallet.setBalance(newBalance);
+    BigDecimal newBalance = wallet.debit(amount);
     Wallet savedWallet = walletPort.save(wallet);
 
     String txRef = generateReference("WTX-");
@@ -347,10 +336,9 @@ public class WalletService implements ManageWalletUseCase {
 
   /** Returns paginated ordered transaction history (newest to oldest) for the citizen (SLE-18). */
   @Transactional(readOnly = true)
-  public PageResponse<WalletTransactionResponse> getTransactions(String userId, Pageable pageable) {
-    DomainPage<WalletTransaction> page =
-        findTransactionsByUser(
-            userId, new DomainPageRequest(pageable.getPageNumber(), pageable.getPageSize()));
+  public PageResponse<WalletTransactionResponse> getTransactions(
+      String userId, DomainPageRequest pageRequest) {
+    DomainPage<WalletTransaction> page = findTransactionsByUser(userId, pageRequest);
     List<WalletTransactionResponse> content =
         page.content().stream().map(WalletTransactionResponse::fromDomain).toList();
     return new PageResponse<>(

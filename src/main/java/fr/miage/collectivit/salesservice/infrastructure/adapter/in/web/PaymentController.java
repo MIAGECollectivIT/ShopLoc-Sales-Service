@@ -2,6 +2,7 @@ package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
 import fr.miage.collectivit.salesservice.application.service.PaymentService;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
 import fr.miage.collectivit.salesservice.dto.PageResponse;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationRequest;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationResponse;
@@ -36,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
     name = "Payments",
     description = "Bank payment authorization and transaction audit endpoints (RG001)")
 @RequiredArgsConstructor
+@SuppressWarnings("PMD.ExcessiveImports")
 public class PaymentController {
 
   private static final String CODE_200 = "200";
@@ -134,7 +136,12 @@ public class PaymentController {
       Pageable pageable,
       HttpServletRequest request) {
     String targetUserId = verifyUserTransactionsAccess(userId, request);
-    return ResponseEntity.ok(paymentService.getUserTransactions(targetUserId, from, to, pageable));
+    return ResponseEntity.ok(
+        paymentService.getUserTransactions(
+            targetUserId,
+            from,
+            to,
+            new DomainPageRequest(pageable.getPageNumber(), pageable.getPageSize())));
   }
 
   private String verifyUserTransactionsAccess(UUID userId, HttpServletRequest request) {

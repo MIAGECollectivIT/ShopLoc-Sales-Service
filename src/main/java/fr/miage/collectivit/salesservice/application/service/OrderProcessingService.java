@@ -1,11 +1,9 @@
 package fr.miage.collectivit.salesservice.application.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
 import fr.miage.collectivit.salesservice.domain.exception.StoreServiceUnavailableException;
+import fr.miage.collectivit.salesservice.domain.model.AppliedOffer;
 import fr.miage.collectivit.salesservice.domain.model.DomainPage;
 import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
 import fr.miage.collectivit.salesservice.domain.model.LoyaltyHoldCommand;
@@ -20,6 +18,7 @@ import fr.miage.collectivit.salesservice.domain.model.OrderStorePickup;
 import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase;
 import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
+import fr.miage.collectivit.salesservice.domain.port.out.AppliedOfferCodecPort;
 import fr.miage.collectivit.salesservice.domain.port.out.LoyaltyHoldPort;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.GiftItemBreakdown;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.OrderPaidMessage;
@@ -105,7 +104,8 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   @Autowired(required = false)
   private OrderStorePickupPersistencePort orderStorePickupRepository;
 
-  private static final ObjectMapper OFFER_MAPPER = new ObjectMapper();
+  @Autowired(required = false)
+  private AppliedOfferCodecPort appliedOfferCodec;
 
   public OfferEvaluationResult previewOrder(CreateOrderRequest request, String customerId) {
     if (request == null || request.items() == null || request.items().isEmpty()) {
@@ -579,15 +579,14 @@ public class OrderProcessingService implements ManageOrdersUseCase {
       return mapToResponse(order);
     }
 
-    if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.COMPLETED) {
+    if (order.isTerminal()) {
       throw new IllegalStateException(
           "Cannot change status of an order that is already " + order.getStatus());
     }
 
     releaseStockIfCancelledOrExpired(order, status);
 
-    order.setStatus(status);
-    order.setUpdatedAt(Instant.now());
+    order.transitionTo(status, Instant.now());
     Order updated = orderRepository.save(order);
 
     if (status == OrderStatus.PAID) {
@@ -723,31 +722,45 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   }
 
   private String serializeAppliedOffers(List<AppliedOfferDto> offers) {
-    if (offers == null || offers.isEmpty()) {
+    if (appliedOfferCodec == null || offers == null || offers.isEmpty()) {
       return null;
     }
-    try {
-      return OFFER_MAPPER.writeValueAsString(offers);
-    } catch (JsonProcessingException ex) {
-      if (log.isWarnEnabled()) {
-        log.warn("Could not serialize applied offers: {}", ex.getMessage());
-      }
-      return null;
-    }
+    List<AppliedOffer> domainOffers =
+        offers.stream()
+            .map(
+                o ->
+                    new AppliedOffer(
+                        o.offerUid(),
+                        o.storeUid(),
+                        o.title(),
+                        o.offerType(),
+                        o.discountAmount(),
+                        o.freeProductUid(),
+                        o.freeProductName(),
+                        o.targetProductUid(),
+                        o.targetProductName()))
+            .toList();
+    return appliedOfferCodec.serialize(domainOffers);
   }
 
   private List<AppliedOfferDto> deserializeAppliedOffers(String json) {
-    if (json == null || json.isBlank()) {
+    if (appliedOfferCodec == null || json == null || json.isBlank()) {
       return List.of();
     }
-    try {
-      return OFFER_MAPPER.readValue(json, new TypeReference<List<AppliedOfferDto>>() {});
-    } catch (JsonProcessingException ex) {
-      if (log.isWarnEnabled()) {
-        log.warn("Could not deserialize applied offers: {}", ex.getMessage());
-      }
-      return List.of();
-    }
+    return appliedOfferCodec.deserialize(json).stream()
+        .map(
+            o ->
+                new AppliedOfferDto(
+                    o.offerUid(),
+                    o.storeUid(),
+                    o.title(),
+                    o.offerType(),
+                    o.discountAmount(),
+                    o.freeProductUid(),
+                    o.freeProductName(),
+                    o.targetProductUid(),
+                    o.targetProductName()))
+        .toList();
   }
 
   private List<ReservedItem> reserveStock(List<CreateOrderItemRequest> items) {
@@ -785,13 +798,7 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   }
 
   private void releaseStockIfCancelledOrExpired(Order order, OrderStatus newStatus) {
-    OrderStatus previousStatus = order.getStatus();
-    boolean isCancelledOrExpired =
-        newStatus == OrderStatus.CANCELLED || newStatus == OrderStatus.EXPIRED;
-    boolean wasPendingOrPaid =
-        previousStatus == OrderStatus.PENDING_PAYMENT || previousStatus == OrderStatus.PAID;
-
-    if (!wasPendingOrPaid || !isCancelledOrExpired) {
+    if (!order.shouldReleaseStockOnTransition(newStatus)) {
       return;
     }
 
@@ -799,7 +806,7 @@ public class OrderProcessingService implements ManageOrdersUseCase {
       log.info(
           "Order {} transitioning from {} to {}; releasing reserved stock.",
           order.getOrderReference(),
-          previousStatus,
+          order.getStatus(),
           newStatus);
     }
     boolean hasGifts = false;

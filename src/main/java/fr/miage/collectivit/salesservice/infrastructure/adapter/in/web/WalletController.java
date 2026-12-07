@@ -2,6 +2,7 @@ package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
 import fr.miage.collectivit.salesservice.application.service.WalletService;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
 import fr.miage.collectivit.salesservice.dto.PageResponse;
 import fr.miage.collectivit.salesservice.dto.WalletDebitRequest;
 import fr.miage.collectivit.salesservice.dto.WalletReloadRequest;
@@ -127,7 +128,10 @@ public class WalletController {
       Pageable pageable,
       HttpServletRequest request) {
     String authenticatedUserId = resolveUserId(requestedUserId, request);
-    return ResponseEntity.ok(walletService.getTransactions(authenticatedUserId, pageable));
+    return ResponseEntity.ok(
+        walletService.getTransactions(
+            authenticatedUserId,
+            new DomainPageRequest(pageable.getPageNumber(), pageable.getPageSize())));
   }
 
   @PostMapping({"/debit", "/users/{userId}/debit"})

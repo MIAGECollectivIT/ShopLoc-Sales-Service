@@ -6,7 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import fr.miage.collectivit.salesservice.application.service.OrderProcessingService;
-import fr.miage.collectivit.salesservice.client.StoreClient;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
 import fr.miage.collectivit.salesservice.dto.OrderResponse;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.event.OrderReadyForPickupEvent;
@@ -40,7 +40,7 @@ class OrderReadyEmailServiceTest {
   @Mock private JavaMailSender javaMailSender;
   @Mock private ReceiptPdfService receiptPdfService;
   @Mock private OrderProcessingService orderProcessingService;
-  @Mock private StoreClient storeClient;
+  @Mock private StoreGatewayPort storeClient;
 
   private OrderReadyEmailService emailService;
 
