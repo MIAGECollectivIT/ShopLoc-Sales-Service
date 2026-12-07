@@ -11,4 +11,27 @@ public record AppliedOfferDto(
     String offerType,
     BigDecimal discountAmount,
     UUID freeProductUid,
-    String freeProductName) {}
+    String freeProductName,
+    UUID targetProductUid,
+    String targetProductName) {
+
+  public AppliedOfferDto(
+      UUID offerUid,
+      UUID storeUid,
+      String title,
+      String offerType,
+      BigDecimal discountAmount,
+      UUID freeProductUid,
+      String freeProductName) {
+    this(
+        offerUid,
+        storeUid,
+        title,
+        offerType,
+        discountAmount,
+        freeProductUid,
+        freeProductName,
+        null,
+        null);
+  }
+}

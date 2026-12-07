@@ -237,7 +237,15 @@ public class OfferEvaluationService {
       totalDiscount = totalDiscount.add(amount);
       appliedOffers.add(
           new AppliedOfferDto(
-              offer.uid(), storeUid, offer.title(), offer.offerType(), amount, null, null));
+              offer.uid(),
+              storeUid,
+              offer.title(),
+              offer.offerType(),
+              amount,
+              null,
+              null,
+              offer.targetProductUid(),
+              offer.targetProductName()));
     }
 
     void addFreeProduct(UUID storeUid, String storeName, StoreOfferDto offer, String productName) {
