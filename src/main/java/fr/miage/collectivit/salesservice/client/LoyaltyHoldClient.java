@@ -1,6 +1,6 @@
 package fr.miage.collectivit.salesservice.client;
 
-import fr.miage.collectivit.salesservice.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.security.ServiceTokenProvider;
 import java.net.http.HttpClient;
 import java.time.Duration;

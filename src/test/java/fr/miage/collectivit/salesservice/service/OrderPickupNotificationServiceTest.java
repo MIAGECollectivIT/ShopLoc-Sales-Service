@@ -6,8 +6,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import fr.miage.collectivit.salesservice.application.service.OrderPickupNotificationService;
+import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.dto.OrderPickupNotificationResponse;
-import fr.miage.collectivit.salesservice.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.model.Order;
 import fr.miage.collectivit.salesservice.model.OrderPickupNotification;
 import fr.miage.collectivit.salesservice.repository.OrderPickupNotificationRepository;

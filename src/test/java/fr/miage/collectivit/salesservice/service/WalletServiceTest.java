@@ -8,13 +8,16 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import fr.miage.collectivit.salesservice.application.service.PaymentService;
+import fr.miage.collectivit.salesservice.application.service.WalletAuditService;
+import fr.miage.collectivit.salesservice.application.service.WalletService;
+import fr.miage.collectivit.salesservice.domain.exception.InsufficientWalletBalanceException;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationRequest;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationResponse;
 import fr.miage.collectivit.salesservice.dto.WalletDebitRequest;
 import fr.miage.collectivit.salesservice.dto.WalletReloadRequest;
 import fr.miage.collectivit.salesservice.dto.WalletResponse;
 import fr.miage.collectivit.salesservice.dto.WalletTransactionResponse;
-import fr.miage.collectivit.salesservice.exception.InsufficientWalletBalanceException;
 import fr.miage.collectivit.salesservice.model.Wallet;
 import fr.miage.collectivit.salesservice.model.WalletTransaction;
 import fr.miage.collectivit.salesservice.model.WalletTransactionType;

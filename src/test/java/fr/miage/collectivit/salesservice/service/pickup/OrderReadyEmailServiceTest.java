@@ -5,11 +5,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import fr.miage.collectivit.salesservice.application.service.OrderProcessingService;
 import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
 import fr.miage.collectivit.salesservice.dto.OrderResponse;
-import fr.miage.collectivit.salesservice.service.OrderProcessingService;
-import fr.miage.collectivit.salesservice.service.receipt.ReceiptPdfService;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.event.OrderReadyForPickupEvent;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.OrderReadyEmailService;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptPdfService;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import java.math.BigDecimal;

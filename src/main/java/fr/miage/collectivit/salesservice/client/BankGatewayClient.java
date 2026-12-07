@@ -1,8 +1,8 @@
 package fr.miage.collectivit.salesservice.client;
 
+import fr.miage.collectivit.salesservice.domain.exception.PaymentGatewayException;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationRequest;
 import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationResponse;
-import fr.miage.collectivit.salesservice.exception.PaymentGatewayException;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import lombok.Setter;

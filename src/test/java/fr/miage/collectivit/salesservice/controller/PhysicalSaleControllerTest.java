@@ -10,12 +10,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import fr.miage.collectivit.salesservice.application.service.PhysicalSaleService;
 import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.dto.PhysicalSaleRequest;
 import fr.miage.collectivit.salesservice.dto.PhysicalSaleResponse;
-import fr.miage.collectivit.salesservice.exception.GlobalExceptionHandler;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExceptionHandler;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.PhysicalSaleController;
 import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
-import fr.miage.collectivit.salesservice.service.PhysicalSaleService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Set;

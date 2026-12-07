@@ -7,7 +7,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import fr.miage.collectivit.salesservice.application.service.MerchantOrderPickupService;
+import fr.miage.collectivit.salesservice.application.service.OrderPickupNotificationService;
 import fr.miage.collectivit.salesservice.dto.MerchantStoreOrderResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.event.OrderReadyForPickupEvent;
 import fr.miage.collectivit.salesservice.model.Order;
 import fr.miage.collectivit.salesservice.model.OrderItem;
 import fr.miage.collectivit.salesservice.model.OrderItemType;
@@ -16,7 +19,6 @@ import fr.miage.collectivit.salesservice.model.OrderStorePickup;
 import fr.miage.collectivit.salesservice.model.StorePickupStatus;
 import fr.miage.collectivit.salesservice.repository.OrderRepository;
 import fr.miage.collectivit.salesservice.repository.OrderStorePickupRepository;
-import fr.miage.collectivit.salesservice.service.pickup.OrderReadyForPickupEvent;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;

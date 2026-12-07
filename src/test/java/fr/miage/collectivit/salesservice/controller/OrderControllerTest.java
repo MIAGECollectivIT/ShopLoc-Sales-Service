@@ -13,20 +13,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import fr.miage.collectivit.salesservice.application.service.OrderProcessingService;
+import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
 import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
 import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
 import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
 import fr.miage.collectivit.salesservice.dto.OrderResponse;
 import fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse;
 import fr.miage.collectivit.salesservice.dto.UpdateOrderStatusRequest;
-import fr.miage.collectivit.salesservice.exception.GlobalExceptionHandler;
-import fr.miage.collectivit.salesservice.exception.OrderNotFoundException;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExceptionHandler;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.OrderController;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptEmailService;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptPdfService;
 import fr.miage.collectivit.salesservice.model.OrderStatus;
 import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
 import fr.miage.collectivit.salesservice.security.UserRole;
-import fr.miage.collectivit.salesservice.service.OrderProcessingService;
-import fr.miage.collectivit.salesservice.service.receipt.ReceiptEmailService;
-import fr.miage.collectivit.salesservice.service.receipt.ReceiptPdfService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;

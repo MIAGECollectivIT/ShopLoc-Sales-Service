@@ -2,6 +2,11 @@ package fr.miage.collectivit.salesservice.exception;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.exception.InsufficientWalletBalanceException;
+import fr.miage.collectivit.salesservice.domain.exception.PaymentGatewayException;
+import fr.miage.collectivit.salesservice.domain.exception.PaymentNotFoundException;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

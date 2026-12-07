@@ -6,7 +6,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import fr.miage.collectivit.salesservice.application.service.PhysicalSaleService;
 import fr.miage.collectivit.salesservice.client.LoyaltyRateClient;
+import fr.miage.collectivit.salesservice.domain.exception.PhysicalSaleNotFoundException;
 import fr.miage.collectivit.salesservice.dto.MerchantLoyaltyRateDto;
 import fr.miage.collectivit.salesservice.dto.PhysicalSaleRequest;
 import fr.miage.collectivit.salesservice.dto.PhysicalSaleResponse;
@@ -14,7 +16,6 @@ import fr.miage.collectivit.salesservice.dto.event.PhysicalPaymentCompletedEvent
 import fr.miage.collectivit.salesservice.event.PhysicalPaymentEventPublisher;
 import fr.miage.collectivit.salesservice.event.TransactionApprovedKafkaEvent;
 import fr.miage.collectivit.salesservice.event.TransactionEventPublisher;
-import fr.miage.collectivit.salesservice.exception.PhysicalSaleNotFoundException;
 import fr.miage.collectivit.salesservice.model.PhysicalSaleTransaction;
 import fr.miage.collectivit.salesservice.repository.PhysicalSaleTransactionRepository;
 import java.math.BigDecimal;

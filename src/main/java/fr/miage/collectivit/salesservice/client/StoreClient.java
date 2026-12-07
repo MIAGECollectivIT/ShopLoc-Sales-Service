@@ -1,8 +1,8 @@
 package fr.miage.collectivit.salesservice.client;
 
+import fr.miage.collectivit.salesservice.domain.exception.InsufficientStockException;
+import fr.miage.collectivit.salesservice.domain.exception.StoreServiceUnavailableException;
 import fr.miage.collectivit.salesservice.dto.StoreOfferDto;
-import fr.miage.collectivit.salesservice.exception.InsufficientStockException;
-import fr.miage.collectivit.salesservice.exception.StoreServiceUnavailableException;
 import fr.miage.collectivit.salesservice.security.ServiceTokenProvider;
 import java.net.http.HttpClient;
 import java.time.Duration;

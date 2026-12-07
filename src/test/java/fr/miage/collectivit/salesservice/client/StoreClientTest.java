@@ -8,9 +8,9 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServiceUnavailable;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import fr.miage.collectivit.salesservice.domain.exception.StoreServiceUnavailableException;
 import fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryRequest;
 import fr.miage.collectivit.salesservice.dto.itinerary.TransportMode;
-import fr.miage.collectivit.salesservice.exception.StoreServiceUnavailableException;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
