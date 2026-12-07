@@ -21,6 +21,10 @@ public class KafkaProducerConfig {
   @Value("${spring.kafka.bootstrap-servers:localhost:9092}")
   private String bootstrapServers;
 
+  @Value(
+      "${spring.kafka.producer.properties.spring.json.type.mapping:orderPaid:fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.event.OrderPaidKafkaEvent,physicalPayment:fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.event.PhysicalPaymentCompletedEvent,transactionApproved:fr.miage.collectivit.salesservice.infrastructure.adapter.out.event.TransactionApprovedKafkaEvent}")
+  private String typeMappings;
+
   @Bean
   @ConditionalOnMissingBean
   public ProducerFactory<String, Object> producerFactory() {
@@ -30,6 +34,9 @@ public class KafkaProducerConfig {
     configProps.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JacksonJsonSerializer.class);
     configProps.put(ProducerConfig.ACKS_CONFIG, "all");
     configProps.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+    if (typeMappings != null && !typeMappings.isBlank()) {
+      configProps.put(JacksonJsonSerializer.TYPE_MAPPINGS, typeMappings);
+    }
     return new DefaultKafkaProducerFactory<>(configProps);
   }
 
