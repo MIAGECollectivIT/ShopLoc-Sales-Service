@@ -1,10 +1,10 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
-import fr.miage.collectivit.salesservice.application.service.OrderPickupNotificationService;
-import fr.miage.collectivit.salesservice.dto.OrderPickupNotificationResponse;
-import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
-import fr.miage.collectivit.salesservice.security.RequiresRole;
-import fr.miage.collectivit.salesservice.security.UserRole;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrderNotificationsUseCase;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderPickupNotificationResponse;
+import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
+import fr.miage.collectivit.salesservice.infrastructure.security.RequiresRole;
+import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class OrderNotificationController {
 
-  private final OrderPickupNotificationService notificationService;
+  private final ManageOrderNotificationsUseCase notificationService;
 
   @GetMapping
   @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
@@ -36,7 +36,10 @@ public class OrderNotificationController {
   public ResponseEntity<List<OrderPickupNotificationResponse>> getCustomerNotifications(
       HttpServletRequest request) {
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
-    return ResponseEntity.ok(notificationService.getCustomerNotifications(userId));
+    return ResponseEntity.ok(
+        notificationService.findCustomerNotifications(userId).stream()
+            .map(OrderPickupNotificationResponse::fromDomain)
+            .toList());
   }
 
   @PatchMapping("/{notificationUid}/read")
@@ -45,7 +48,9 @@ public class OrderNotificationController {
   public ResponseEntity<OrderPickupNotificationResponse> markNotificationRead(
       @PathVariable UUID notificationUid, HttpServletRequest request) {
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
-    return ResponseEntity.ok(notificationService.markNotificationRead(userId, notificationUid));
+    return ResponseEntity.ok(
+        OrderPickupNotificationResponse.fromDomain(
+            notificationService.markNotificationRead(userId, notificationUid)));
   }
 
   @PostMapping("/read-all")

@@ -1,13 +1,14 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
-import fr.miage.collectivit.salesservice.application.service.PhysicalSaleService;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.port.in.ProcessPhysicalSaleUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ProcessPhysicalSaleUseCase.RecordPhysicalSaleCommand;
 import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
-import fr.miage.collectivit.salesservice.dto.PhysicalSaleRequest;
-import fr.miage.collectivit.salesservice.dto.PhysicalSaleResponse;
-import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
-import fr.miage.collectivit.salesservice.security.RequiresRole;
-import fr.miage.collectivit.salesservice.security.UserRole;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.PhysicalSaleRequest;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.PhysicalSaleResponse;
+import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
+import fr.miage.collectivit.salesservice.infrastructure.security.RequiresRole;
+import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -34,7 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class PhysicalSaleController {
 
-  private final PhysicalSaleService physicalSaleService;
+  private final ProcessPhysicalSaleUseCase physicalSaleService;
   private final StoreGatewayPort storeClient;
 
   @PostMapping
@@ -66,7 +67,17 @@ public class PhysicalSaleController {
       }
     }
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
-    PhysicalSaleResponse response = physicalSaleService.recordPhysicalSale(requestDto, userId);
+    PhysicalSaleResponse response =
+        PhysicalSaleResponse.fromDomain(
+            physicalSaleService.recordPhysicalSale(
+                new RecordPhysicalSaleCommand(
+                    requestDto.storeUid(),
+                    requestDto.clientCode(),
+                    requestDto.customerId(),
+                    requestDto.amount(),
+                    requestDto.currency(),
+                    requestDto.paymentMethod()),
+                userId));
     return ResponseEntity.status(HttpStatus.CREATED).body(response);
   }
 
@@ -88,7 +99,8 @@ public class PhysicalSaleController {
       @PathVariable String reference, HttpServletRequest request) {
     String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
-    PhysicalSaleResponse response = physicalSaleService.getByReference(reference);
+    PhysicalSaleResponse response =
+        PhysicalSaleResponse.fromDomain(physicalSaleService.getPhysicalSaleByReference(reference));
     verifyPhysicalSaleAccess(response, role, userId);
     return ResponseEntity.ok(response);
   }

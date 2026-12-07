@@ -9,16 +9,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import fr.miage.collectivit.salesservice.application.service.WalletService;
+import fr.miage.collectivit.salesservice.domain.model.Wallet;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransaction;
 import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
-import fr.miage.collectivit.salesservice.dto.WalletDebitRequest;
-import fr.miage.collectivit.salesservice.dto.WalletReloadRequest;
-import fr.miage.collectivit.salesservice.dto.WalletResponse;
-import fr.miage.collectivit.salesservice.dto.WalletTransactionResponse;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageWalletUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageWalletUseCase.DebitWalletCommand;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageWalletUseCase.ReloadWalletCommand;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageWalletUseCase.WalletSnapshot;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExceptionHandler;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.WalletController;
-import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
-import fr.miage.collectivit.salesservice.security.UserRole;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.WalletDebitRequest;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.WalletReloadRequest;
+import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
+import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -37,7 +40,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 @DisplayName("WalletController WebMvc Tests (SLE-15, SLE-17, SLE-18)")
 class WalletControllerTest {
 
-  @Mock private WalletService walletService;
+  @Mock private ManageWalletUseCase walletService;
 
   private MockMvc mockMvc;
   private ObjectMapper objectMapper;
@@ -60,10 +63,18 @@ class WalletControllerTest {
   @Test
   @DisplayName("GET /v1/sales/wallet - 200 OK: Consult real-time balance (SLE-17)")
   void shouldReturnWalletBalance() throws Exception {
-    WalletResponse response =
-        new WalletResponse(
-            WALLET_UID, USER_ID, new BigDecimal("45.50"), "EUR", Instant.now(), Instant.now());
-    when(walletService.getWallet(USER_ID)).thenReturn(response);
+    WalletSnapshot snapshot =
+        new WalletSnapshot(
+            Wallet.builder()
+                .uid(WALLET_UID)
+                .userId(USER_ID)
+                .balance(new BigDecimal("45.50"))
+                .currency("EUR")
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build(),
+            null);
+    when(walletService.getWallet(USER_ID)).thenReturn(snapshot);
 
     mockMvc
         .perform(
@@ -95,11 +106,18 @@ class WalletControllerTest {
   @DisplayName("POST /v1/sales/wallet/reload - 200 OK: Reload wallet between 5€ and 100€ (SLE-15)")
   void shouldReloadWalletSuccessfully() throws Exception {
     WalletReloadRequest request = new WalletReloadRequest(new BigDecimal("25.00"), "tok_visa");
-    WalletResponse response =
-        new WalletResponse(
-            WALLET_UID, USER_ID, new BigDecimal("70.50"), "EUR", Instant.now(), Instant.now());
-    when(walletService.reload(eq(USER_ID), any(WalletReloadRequest.class), any()))
-        .thenReturn(response);
+    WalletSnapshot snapshot =
+        new WalletSnapshot(
+            Wallet.builder()
+                .uid(WALLET_UID)
+                .userId(USER_ID)
+                .balance(new BigDecimal("70.50"))
+                .currency("EUR")
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build(),
+            null);
+    when(walletService.reload(eq(USER_ID), any(ReloadWalletCommand.class))).thenReturn(snapshot);
 
     mockMvc
         .perform(
@@ -150,37 +168,35 @@ class WalletControllerTest {
   @Test
   @DisplayName("GET /v1/sales/wallet/transactions - 200 OK: Retrieve transaction history (SLE-18)")
   void shouldReturnTransactionHistory() throws Exception {
-    WalletTransactionResponse tx1 =
-        new WalletTransactionResponse(
-            UUID.randomUUID(),
-            "WTX-001",
-            new BigDecimal("20.00"),
-            WalletTransactionType.TOPUP,
-            "SUCCESS",
-            "PAY-1",
-            null,
-            null,
-            null,
-            "Rechargement CB",
-            new BigDecimal("20.00"),
-            Instant.now());
+    WalletTransaction tx1 =
+        WalletTransaction.builder()
+            .uid(UUID.randomUUID())
+            .transactionReference("WTX-001")
+            .amount(new BigDecimal("20.00"))
+            .type(WalletTransactionType.TOPUP)
+            .status("SUCCESS")
+            .paymentReference("PAY-1")
+            .description("Rechargement CB")
+            .balanceAfter(new BigDecimal("20.00"))
+            .createdAt(Instant.now())
+            .build();
 
-    WalletTransactionResponse tx2 =
-        new WalletTransactionResponse(
-            UUID.randomUUID(),
-            "WTX-002",
-            new BigDecimal("8.50"),
-            WalletTransactionType.DEBIT,
-            "SUCCESS",
-            null,
-            STORE_UID_1,
-            "Boulangerie Le Moulin Doré",
-            "ORD-001",
-            "Achat pain",
-            new BigDecimal("11.50"),
-            Instant.now());
+    WalletTransaction tx2 =
+        WalletTransaction.builder()
+            .uid(UUID.randomUUID())
+            .transactionReference("WTX-002")
+            .amount(new BigDecimal("8.50"))
+            .type(WalletTransactionType.DEBIT)
+            .status("SUCCESS")
+            .storeUid(STORE_UID_1)
+            .storeName("Boulangerie Le Moulin Doré")
+            .orderReference("ORD-001")
+            .description("Achat pain")
+            .balanceAfter(new BigDecimal("11.50"))
+            .createdAt(Instant.now())
+            .build();
 
-    when(walletService.getTransactions(USER_ID)).thenReturn(List.of(tx2, tx1));
+    when(walletService.findTransactionsByUser(USER_ID)).thenReturn(List.of(tx2, tx1));
 
     mockMvc
         .perform(
@@ -206,11 +222,19 @@ class WalletControllerTest {
             "Boucherie des Halles",
             "ORD-002",
             "Achat viande");
-    WalletResponse response =
-        new WalletResponse(
-            WALLET_UID, USER_ID, new BigDecimal("35.50"), "EUR", Instant.now(), Instant.now());
+    WalletSnapshot snapshot =
+        new WalletSnapshot(
+            Wallet.builder()
+                .uid(WALLET_UID)
+                .userId(USER_ID)
+                .balance(new BigDecimal("35.50"))
+                .currency("EUR")
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build(),
+            null);
 
-    when(walletService.debit(eq(USER_ID), any(WalletDebitRequest.class))).thenReturn(response);
+    when(walletService.debit(eq(USER_ID), any(DebitWalletCommand.class))).thenReturn(snapshot);
 
     mockMvc
         .perform(

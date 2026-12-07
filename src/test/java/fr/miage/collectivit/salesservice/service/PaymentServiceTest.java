@@ -7,14 +7,13 @@ import static org.mockito.Mockito.when;
 
 import fr.miage.collectivit.salesservice.application.service.PaymentService;
 import fr.miage.collectivit.salesservice.domain.model.PaymentTransaction;
+import fr.miage.collectivit.salesservice.domain.port.in.ProcessPaymentUseCase.AuthorizePaymentCommand;
 import fr.miage.collectivit.salesservice.domain.port.out.BankGatewayPort;
 import fr.miage.collectivit.salesservice.domain.port.out.BankGatewayPort.BankAuthCommand;
 import fr.miage.collectivit.salesservice.domain.port.out.BankGatewayPort.BankAuthResult;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.TransactionApprovedMessage;
 import fr.miage.collectivit.salesservice.domain.port.out.PaymentTransactionPersistencePort;
-import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationRequest;
-import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationResponse;
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,8 +45,8 @@ class PaymentServiceTest {
       "Should publish TransactionApprovedMessage with PaymentTransaction uid UUID as transactionId")
   void shouldPublishTransactionApprovedWithPaymentUid() {
     String userUuid = UUID.randomUUID().toString();
-    PaymentAuthorizationRequest request =
-        new PaymentAuthorizationRequest(
+    AuthorizePaymentCommand request =
+        new AuthorizePaymentCommand(
             new BigDecimal("42.50"), "EUR", "CMD-CC-20261123-0001", "tok_visa_4242");
 
     BankAuthResult gatewayResponse =
@@ -65,8 +64,8 @@ class PaymentServiceTest {
     when(paymentTransactionPort.save(any(PaymentTransaction.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
 
-    PaymentAuthorizationResponse response = paymentService.authorizePayment(request, userUuid);
-    assertThat(response.status()).isEqualTo(PaymentTransaction.RG001_APPROVED_STATUS);
+    PaymentTransaction response = paymentService.authorizePayment(request, userUuid);
+    assertThat(response.getStatus()).isEqualTo(PaymentTransaction.RG001_APPROVED_STATUS);
 
     ArgumentCaptor<PaymentTransaction> savedCaptor =
         ArgumentCaptor.forClass(PaymentTransaction.class);

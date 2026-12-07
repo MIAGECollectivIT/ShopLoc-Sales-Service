@@ -13,22 +13,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import fr.miage.collectivit.salesservice.application.service.OrderProcessingService;
-import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
 import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
-import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
-import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
-import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
-import fr.miage.collectivit.salesservice.dto.OrderResponse;
-import fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse;
-import fr.miage.collectivit.salesservice.dto.UpdateOrderStatusRequest;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderDetails;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderItemDetails;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderStoreSummary;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExceptionHandler;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.OrderController;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.CreateOrderItemRequest;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.CreateOrderRequest;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderItemResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderStoreSummaryResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.UpdateOrderStatusRequest;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptEmailService;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptPdfService;
-import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
-import fr.miage.collectivit.salesservice.security.UserRole;
+import fr.miage.collectivit.salesservice.infrastructure.client.StoreClient;
+import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
+import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -48,7 +51,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 @DisplayName("OrderController WebMvc Tests (SLE-186)")
 class OrderControllerTest {
 
-  @Mock private OrderProcessingService orderProcessingService;
+  @Mock private ManageOrdersUseCase orderProcessingService;
   @Mock private ReceiptPdfService receiptPdfService;
   @Mock private ReceiptEmailService receiptEmailService;
   @Mock private StoreClient storeClient;
@@ -110,7 +113,8 @@ class OrderControllerTest {
             List.of(storeSummary),
             List.of(itemResp));
 
-    when(orderProcessingService.createOrder(any(), any(), any(), any())).thenReturn(response);
+    when(orderProcessingService.createOrder(any(), any(), any(), any()))
+        .thenReturn(toDetails(response));
 
     mockMvc
         .perform(
@@ -175,7 +179,8 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999")).thenReturn(response);
+    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999"))
+        .thenReturn(toDetails(response));
 
     mockMvc
         .perform(
@@ -206,7 +211,8 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999")).thenReturn(response);
+    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999"))
+        .thenReturn(toDetails(response));
 
     mockMvc
         .perform(
@@ -236,7 +242,8 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999")).thenReturn(response);
+    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999"))
+        .thenReturn(toDetails(response));
 
     mockMvc
         .perform(
@@ -265,7 +272,8 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.getOrders("cust-1", "CLIENT")).thenReturn(List.of(response));
+    when(orderProcessingService.getOrders("cust-1", "CLIENT"))
+        .thenReturn(List.of(toDetails(response)));
 
     mockMvc
         .perform(
@@ -310,7 +318,7 @@ class OrderControllerTest {
             List.of());
 
     when(orderProcessingService.updateOrderStatus(eq("CMD-CC-20261110-9999"), eq("PAID")))
-        .thenReturn(response);
+        .thenReturn(toDetails(response));
 
     mockMvc
         .perform(
@@ -360,9 +368,9 @@ class OrderControllerTest {
             List.of());
 
     when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999"))
-        .thenReturn(existingOrder);
+        .thenReturn(toDetails(existingOrder));
     when(orderProcessingService.updateOrderStatus(eq("CMD-CC-20261110-9999"), eq("PAID")))
-        .thenReturn(paidOrder);
+        .thenReturn(toDetails(paidOrder));
 
     mockMvc
         .perform(
@@ -397,7 +405,7 @@ class OrderControllerTest {
             List.of());
 
     when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999"))
-        .thenReturn(existingOrder);
+        .thenReturn(toDetails(existingOrder));
 
     mockMvc
         .perform(
@@ -451,9 +459,9 @@ class OrderControllerTest {
             List.of());
 
     when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999"))
-        .thenReturn(existingOrder);
+        .thenReturn(toDetails(existingOrder));
     when(orderProcessingService.updateOrderStatus(eq("CMD-CC-20261110-9999"), eq("CANCELLED")))
-        .thenReturn(cancelledOrder);
+        .thenReturn(toDetails(cancelledOrder));
 
     mockMvc
         .perform(
@@ -487,7 +495,8 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999")).thenReturn(paidOrder);
+    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999"))
+        .thenReturn(toDetails(paidOrder));
 
     mockMvc
         .perform(
@@ -605,7 +614,8 @@ class OrderControllerTest {
             List.of(),
             null);
 
-    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref)).thenReturn(paidOrder);
+    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref))
+        .thenReturn(toDetails(paidOrder));
     org.mockito.Mockito.when(receiptPdfService.generateReceiptPdf(paidOrder))
         .thenReturn("%PDF-1.4 test bytes".getBytes());
 
@@ -645,7 +655,7 @@ class OrderControllerTest {
             null,
             Instant.now().minusSeconds(1800));
 
-    when(orderProcessingService.getOrderByReference(ref)).thenReturn(completedOrder);
+    when(orderProcessingService.getOrderByReference(ref)).thenReturn(toDetails(completedOrder));
     when(receiptPdfService.generateReceiptPdf(completedOrder))
         .thenReturn("%PDF-1.4 test bytes".getBytes());
 
@@ -685,7 +695,7 @@ class OrderControllerTest {
             null);
 
     org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref))
-        .thenReturn(pendingOrder);
+        .thenReturn(toDetails(pendingOrder));
 
     mockMvc
         .perform(
@@ -716,7 +726,8 @@ class OrderControllerTest {
             List.of(),
             null);
 
-    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref)).thenReturn(paidOrder);
+    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref))
+        .thenReturn(toDetails(paidOrder));
 
     mockMvc
         .perform(
@@ -747,7 +758,8 @@ class OrderControllerTest {
             List.of(),
             null);
 
-    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref)).thenReturn(paidOrder);
+    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref))
+        .thenReturn(toDetails(paidOrder));
     org.mockito.Mockito.when(receiptEmailService.resendReceiptEmail(ref)).thenReturn(true);
 
     mockMvc
@@ -765,9 +777,11 @@ class OrderControllerTest {
   void shouldCalculateOrderItinerarySuccessfully() throws Exception {
     String ref = "CMD-CC-20261113-ITIN";
     UUID storeUid = UUID.fromString("11111111-1111-1111-1111-111111111111");
-    fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse summary =
-        new fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse(
-            storeUid, "Store Test", new BigDecimal("10.00"), 1, List.of());
+    fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderStoreSummaryResponse
+        summary =
+            new fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto
+                .OrderStoreSummaryResponse(
+                storeUid, "Store Test", new BigDecimal("10.00"), 1, List.of());
 
     OrderResponse order =
         new OrderResponse(
@@ -785,13 +799,16 @@ class OrderControllerTest {
             List.of(),
             null);
 
-    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref)).thenReturn(order);
+    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref))
+        .thenReturn(toDetails(order));
 
     var mockResponse =
-        new fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryResponse(
-            new fr.miage.collectivit.salesservice.dto.itinerary.ItineraryOriginResponse(
-                "Depart", 50.6, 3.0, true),
-            new fr.miage.collectivit.salesservice.dto.itinerary.ItineraryStepResponse(
+        new fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary
+            .OptimizeItineraryResponse(
+            new fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary
+                .ItineraryOriginResponse("Depart", 50.6, 3.0, true),
+            new fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary
+                .ItineraryStepResponse(
                 1,
                 storeUid,
                 "Store Test",
@@ -809,7 +826,8 @@ class OrderControllerTest {
             List.of(),
             1.2,
             4,
-            fr.miage.collectivit.salesservice.dto.itinerary.TransportMode.DRIVING,
+            fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary
+                .TransportMode.DRIVING,
             "https://www.google.com/maps/dir/?api=1&origin=50.6,3.0&destination=50.63,3.06&travelmode=driving",
             false,
             List.of());
@@ -855,7 +873,8 @@ class OrderControllerTest {
             List.of(),
             null);
 
-    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref)).thenReturn(order);
+    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref))
+        .thenReturn(toDetails(order));
 
     mockMvc
         .perform(
@@ -867,5 +886,77 @@ class OrderControllerTest {
         .andExpect(status().isBadRequest());
 
     org.mockito.Mockito.verifyNoInteractions(storeClient);
+  }
+
+  private static OrderDetails toDetails(OrderResponse r) {
+    List<OrderItemDetails> items =
+        r.items() == null
+            ? List.of()
+            : r.items().stream()
+                .map(
+                    i ->
+                        new OrderItemDetails(
+                            i.uid(),
+                            i.storeUid(),
+                            i.storeName(),
+                            i.productUid(),
+                            i.productName(),
+                            i.unitPrice(),
+                            i.quantity(),
+                            i.totalPrice(),
+                            i.itemType(),
+                            i.pointsCost()))
+                .toList();
+    List<OrderStoreSummary> summaries =
+        r.storeSummaries() == null
+            ? List.of()
+            : r.storeSummaries().stream()
+                .map(
+                    s ->
+                        new OrderStoreSummary(
+                            s.storeUid(),
+                            s.storeName(),
+                            s.subtotal(),
+                            s.itemCount(),
+                            s.items() == null
+                                ? List.of()
+                                : s.items().stream()
+                                    .map(
+                                        i ->
+                                            new OrderItemDetails(
+                                                i.uid(),
+                                                i.storeUid(),
+                                                i.storeName(),
+                                                i.productUid(),
+                                                i.productName(),
+                                                i.unitPrice(),
+                                                i.quantity(),
+                                                i.totalPrice(),
+                                                i.itemType(),
+                                                i.pointsCost()))
+                                    .toList(),
+                            s.pickupStatus(),
+                            s.pickupDeadline(),
+                            s.validatedAt(),
+                            s.pickedUpAt()))
+                .toList();
+    return new OrderDetails(
+        r.uid(),
+        r.orderReference(),
+        r.customerId(),
+        r.customerEmail(),
+        r.clientCode(),
+        r.totalAmount(),
+        r.currency(),
+        r.status(),
+        r.expiresAt(),
+        r.createdAt(),
+        summaries,
+        items,
+        r.receiptSentAt(),
+        r.updatedAt(),
+        r.totalPointsCost(),
+        r.discountAmount(),
+        List.of());
   }
 }

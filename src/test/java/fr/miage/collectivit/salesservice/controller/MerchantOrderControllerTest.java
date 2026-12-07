@@ -12,17 +12,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import fr.miage.collectivit.salesservice.application.service.MerchantOrderPickupService;
-import fr.miage.collectivit.salesservice.application.service.OrderPickupNotificationService;
+import fr.miage.collectivit.salesservice.domain.model.OrderPickupNotification;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageMerchantPickupUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageMerchantPickupUseCase.MerchantStoreOrder;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrderNotificationsUseCase;
 import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
-import fr.miage.collectivit.salesservice.dto.MerchantStoreOrderResponse;
-import fr.miage.collectivit.salesservice.dto.OrderPickupNotificationResponse;
-import fr.miage.collectivit.salesservice.dto.ValidateStoreOrderPickupRequest;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExceptionHandler;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.MerchantOrderController;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.OrderNotificationController;
-import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
-import fr.miage.collectivit.salesservice.security.UserRole;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.ValidateStoreOrderPickupRequest;
+import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
+import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -46,8 +46,8 @@ class MerchantOrderControllerTest {
   private static final UUID STORE_UID = UUID.fromString("11111111-1111-1111-1111-111111111111");
   private static final UUID OTHER_STORE = UUID.fromString("99999999-9999-9999-9999-999999999999");
 
-  @Mock private MerchantOrderPickupService merchantOrderPickupService;
-  @Mock private OrderPickupNotificationService notificationService;
+  @Mock private ManageMerchantPickupUseCase merchantOrderPickupService;
+  @Mock private ManageOrderNotificationsUseCase notificationService;
   @Mock private StoreGatewayPort storeClient;
 
   private MockMvc mockMvc;
@@ -66,8 +66,8 @@ class MerchantOrderControllerTest {
     objectMapper.registerModule(new JavaTimeModule());
   }
 
-  private MerchantStoreOrderResponse sampleMerchantOrder(String pickupStatus, Instant deadline) {
-    return new MerchantStoreOrderResponse(
+  private MerchantStoreOrder sampleMerchantOrder(String pickupStatus, Instant deadline) {
+    return new MerchantStoreOrder(
         UUID.randomUUID(),
         "CMD-CC-20261207-1000",
         STORE_UID,
@@ -184,21 +184,21 @@ class MerchantOrderControllerTest {
       "Customer notification endpoints should list and mark notifications as read for caller")
   void shouldHandleCustomerNotifications() throws Exception {
     UUID notifUid = UUID.randomUUID();
-    OrderPickupNotificationResponse notif =
-        new OrderPickupNotificationResponse(
-            notifUid,
-            "CMD-CC-20261207-1000",
-            STORE_UID,
-            "Boulangerie du Centre",
-            "ORDER_READY",
-            "Commande prête !",
-            "À retirer avant 19h00",
-            Instant.now().plus(2, ChronoUnit.HOURS),
-            false,
-            null,
-            Instant.now());
+    OrderPickupNotification notif =
+        OrderPickupNotification.builder()
+            .uid(notifUid)
+            .orderReference("CMD-CC-20261207-1000")
+            .storeUid(STORE_UID)
+            .storeName("Boulangerie du Centre")
+            .notificationType("ORDER_READY")
+            .title("Commande prête !")
+            .message("À retirer avant 19h00")
+            .pickupDeadline(Instant.now().plus(2, ChronoUnit.HOURS))
+            .readAt(null)
+            .createdAt(Instant.now())
+            .build();
 
-    when(notificationService.getCustomerNotifications("cust-1")).thenReturn(List.of(notif));
+    when(notificationService.findCustomerNotifications("cust-1")).thenReturn(List.of(notif));
 
     mockMvc
         .perform(

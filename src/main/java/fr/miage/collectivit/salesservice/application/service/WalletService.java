@@ -2,19 +2,16 @@ package fr.miage.collectivit.salesservice.application.service;
 
 import fr.miage.collectivit.salesservice.domain.model.DomainPage;
 import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
+import fr.miage.collectivit.salesservice.domain.model.PaymentTransaction;
 import fr.miage.collectivit.salesservice.domain.model.Wallet;
 import fr.miage.collectivit.salesservice.domain.model.WalletTransaction;
 import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageWalletUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ProcessPaymentUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ProcessPaymentUseCase.AuthorizePaymentCommand;
+import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import fr.miage.collectivit.salesservice.domain.port.out.WalletPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.WalletTransactionPersistencePort;
-import fr.miage.collectivit.salesservice.dto.PageResponse;
-import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationRequest;
-import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationResponse;
-import fr.miage.collectivit.salesservice.dto.WalletDebitRequest;
-import fr.miage.collectivit.salesservice.dto.WalletReloadRequest;
-import fr.miage.collectivit.salesservice.dto.WalletResponse;
-import fr.miage.collectivit.salesservice.dto.WalletTransactionResponse;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -23,18 +20,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Service managing citizen digital wallet balance, online bank reloads (SLE-15), real-time balance
  * queries (SLE-17), and transaction history auditing (SLE-18).
  */
 @Slf4j
-@Service
-@RequiredArgsConstructor
 @SuppressWarnings({
   "PMD.LawOfDemeter",
   "PMD.AvoidDuplicateLiterals",
@@ -55,17 +47,39 @@ public class WalletService implements ManageWalletUseCase {
 
   private final WalletPersistencePort walletPort;
   private final WalletTransactionPersistencePort walletTransactionPort;
-  private final PaymentService paymentService;
+  private final ProcessPaymentUseCase paymentUseCase;
   private final WalletAuditService walletAuditService;
+  private final TransactionPort transactionPort;
+
+  public WalletService(
+      WalletPersistencePort walletPort,
+      WalletTransactionPersistencePort walletTransactionPort,
+      ProcessPaymentUseCase paymentUseCase,
+      WalletAuditService walletAuditService) {
+    this(walletPort, walletTransactionPort, paymentUseCase, walletAuditService, null);
+  }
+
+  public WalletService(
+      WalletPersistencePort walletPort,
+      WalletTransactionPersistencePort walletTransactionPort,
+      ProcessPaymentUseCase paymentUseCase,
+      WalletAuditService walletAuditService,
+      TransactionPort transactionPort) {
+    this.walletPort = walletPort;
+    this.walletTransactionPort = walletTransactionPort;
+    this.paymentUseCase = paymentUseCase;
+    this.walletAuditService = walletAuditService;
+    this.transactionPort = transactionPort;
+  }
 
   @Override
-  @Transactional
   public Wallet findOrCreateWallet(String userId) {
-    return getOrCreateWalletEntity(userId);
+    return transactionPort != null
+        ? transactionPort.executeInTransaction(() -> getOrCreateWalletEntity(userId))
+        : getOrCreateWalletEntity(userId);
   }
 
   /** Retrieves or provisions the wallet for the given citizen user (SLE-17). */
-  @Transactional
   public Wallet getOrCreateWalletEntity(String userId) {
     String trimmedUserId = userId.trim();
     return walletPort
@@ -82,7 +96,7 @@ public class WalletService implements ManageWalletUseCase {
                         .createdAt(Instant.now())
                         .updatedAt(Instant.now())
                         .build());
-              } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+              } catch (RuntimeException ex) {
                 return walletPort.findByUserId(trimmedUserId).orElseThrow(() -> ex);
               }
             });
@@ -92,7 +106,6 @@ public class WalletService implements ManageWalletUseCase {
    * Retrieves or provisions the wallet with a pessimistic write lock (SELECT FOR UPDATE) to
    * strictly serialize concurrent modifications and prevent double-spending race conditions.
    */
-  @Transactional
   public Wallet getOrCreateWalletEntityForUpdate(String userId) {
     String trimmedUserId = userId.trim();
     return walletPort
@@ -104,12 +117,17 @@ public class WalletService implements ManageWalletUseCase {
    * Calculates the remaining available reload amount for the citizen over a rolling 7-day window.
    */
   @Override
-  @Transactional(readOnly = true)
   public BigDecimal getWeeklyReloadRemaining(String userId) {
     Instant sevenDaysAgo = Instant.now().minus(ROLLING_LIMIT_DAYS, ChronoUnit.DAYS);
+    String trimmed = userId.trim();
     BigDecimal sumRecent =
-        walletTransactionPort.sumAmountByUserIdAndTypeAndCreatedAtAfter(
-            userId.trim(), WalletTransactionType.TOPUP, sevenDaysAgo);
+        transactionPort != null
+            ? transactionPort.executeReadOnly(
+                () ->
+                    walletTransactionPort.sumAmountByUserIdAndTypeAndCreatedAtAfter(
+                        trimmed, WalletTransactionType.TOPUP, sevenDaysAgo))
+            : walletTransactionPort.sumAmountByUserIdAndTypeAndCreatedAtAfter(
+                trimmed, WalletTransactionType.TOPUP, sevenDaysAgo);
     if (sumRecent == null) {
       sumRecent = BigDecimal.ZERO;
     }
@@ -120,51 +138,56 @@ public class WalletService implements ManageWalletUseCase {
   }
 
   /** Retrieves the current real-time balance of the citizen's wallet (SLE-17). */
-  @Transactional(readOnly = true)
-  public WalletResponse getWallet(String userId) {
-    String trimmedUserId = userId.trim();
-    BigDecimal weeklyRemaining = getWeeklyReloadRemaining(trimmedUserId);
-    return walletPort
-        .findByUserId(trimmedUserId)
-        .map(wallet -> WalletResponse.fromDomain(wallet, weeklyRemaining))
-        .orElseGet(
-            () ->
-                new WalletResponse(
-                    null,
-                    trimmedUserId,
-                    BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
-                    DEFAULT_CURRENCY,
-                    Instant.now(),
-                    Instant.now(),
-                    weeklyRemaining));
+  @Override
+  public WalletSnapshot getWallet(String userId) {
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(() -> doGetWallet(userId))
+        : doGetWallet(userId);
   }
 
-  /**
-   * Reloads the citizen wallet with a custom amount between 5.00 € and 100.00 € through the secure
-   * bank payment gateway (SLE-15).
-   */
-  @Transactional
-  public WalletResponse reload(String userId, WalletReloadRequest request) {
-    return reload(userId, request, request != null ? request.idempotencyKey() : null);
+  private WalletSnapshot doGetWallet(String userId) {
+    String trimmedUserId = userId.trim();
+    BigDecimal weeklyRemaining = getWeeklyReloadRemaining(trimmedUserId);
+    Wallet resolved =
+        walletPort
+            .findByUserId(trimmedUserId)
+            .orElseGet(
+                () ->
+                    Wallet.builder()
+                        .userId(trimmedUserId)
+                        .balance(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP))
+                        .currency(DEFAULT_CURRENCY)
+                        .createdAt(Instant.now())
+                        .updatedAt(Instant.now())
+                        .build());
+    return new WalletSnapshot(resolved, weeklyRemaining);
   }
 
   /**
    * Reloads the citizen wallet with idempotency replay protection and 7-day rolling limit check.
    */
-  @Transactional
-  public WalletResponse reload(String userId, WalletReloadRequest request, String idempotencyKey) {
+  @Override
+  public WalletSnapshot reload(String userId, ReloadWalletCommand command) {
+    return transactionPort != null
+        ? transactionPort.executeInTransaction(() -> doReload(userId, command))
+        : doReload(userId, command);
+  }
+
+  private WalletSnapshot doReload(String userId, ReloadWalletCommand command) {
     String trimmedUserId = userId.trim();
     String effectiveKey =
-        (idempotencyKey != null && !idempotencyKey.isBlank()) ? idempotencyKey.trim() : null;
+        (command.idempotencyKey() != null && !command.idempotencyKey().isBlank())
+            ? command.idempotencyKey().trim()
+            : null;
 
-    BigDecimal amount = request.amount().setScale(2, RoundingMode.HALF_UP);
+    BigDecimal amount = command.amount().setScale(2, RoundingMode.HALF_UP);
     validateReloadAmount(amount);
 
     // Lock the citizen wallet first to serialize operations and guarantee accurate rolling limit
     // and idempotency checks
     Wallet wallet = getOrCreateWalletEntityForUpdate(trimmedUserId);
 
-    Optional<WalletResponse> replayed = checkIdempotentReload(trimmedUserId, effectiveKey);
+    Optional<WalletSnapshot> replayed = checkIdempotentReload(trimmedUserId, effectiveKey);
     if (replayed.isPresent()) {
       return replayed.get();
     }
@@ -172,18 +195,18 @@ public class WalletService implements ManageWalletUseCase {
     verifyWeeklyReloadLimit(trimmedUserId, amount);
 
     String paymentToken =
-        (request.paymentToken() != null && !request.paymentToken().isBlank())
-            ? request.paymentToken().trim()
+        (command.paymentToken() != null && !command.paymentToken().isBlank())
+            ? command.paymentToken().trim()
             : DEFAULT_PAYMENT_TOKEN;
 
     String paymentReference = generateReference("WRL-");
-    PaymentAuthorizationRequest payRequest =
-        new PaymentAuthorizationRequest(amount, DEFAULT_CURRENCY, paymentReference, paymentToken);
+    AuthorizePaymentCommand payRequest =
+        new AuthorizePaymentCommand(amount, DEFAULT_CURRENCY, paymentReference, paymentToken);
 
-    // Call external bank gateway through PaymentService (RG001 verification)
-    PaymentAuthorizationResponse payResponse;
+    // Call external bank gateway through ProcessPaymentUseCase (RG001 verification)
+    PaymentTransaction payResponse;
     try {
-      payResponse = paymentService.authorizePayment(payRequest, trimmedUserId);
+      payResponse = paymentUseCase.authorizePayment(payRequest, trimmedUserId);
     } catch (RuntimeException ex) {
       walletAuditService.recordFailedReload(trimmedUserId, amount, ex.getMessage());
       throw ex;
@@ -203,7 +226,7 @@ public class WalletService implements ManageWalletUseCase {
             .amount(amount)
             .type(WalletTransactionType.TOPUP)
             .status("SUCCESS")
-            .paymentReference(payResponse.reference())
+            .paymentReference(payResponse.getReference())
             .description("Rechargement porte-monnaie par carte bancaire")
             .balanceAfter(newBalance)
             .idempotencyKey(effectiveKey)
@@ -221,10 +244,10 @@ public class WalletService implements ManageWalletUseCase {
           effectiveKey);
     }
 
-    return WalletResponse.fromDomain(savedWallet, getWeeklyReloadRemaining(trimmedUserId));
+    return new WalletSnapshot(savedWallet, getWeeklyReloadRemaining(trimmedUserId));
   }
 
-  private Optional<WalletResponse> checkIdempotentReload(String userId, String effectiveKey) {
+  private Optional<WalletSnapshot> checkIdempotentReload(String userId, String effectiveKey) {
     if (effectiveKey == null) {
       return Optional.empty();
     }
@@ -248,7 +271,7 @@ public class WalletService implements ManageWalletUseCase {
           effectiveKey,
           tx.getTransactionReference());
     }
-    return Optional.of(getWallet(userId));
+    return Optional.of(doGetWallet(userId));
   }
 
   private void verifyWeeklyReloadLimit(String userId, BigDecimal amount) {
@@ -264,9 +287,15 @@ public class WalletService implements ManageWalletUseCase {
   }
 
   /** Debits the citizen wallet for in-store or click & collect purchases (SLE-18). */
-  @Transactional
-  public WalletResponse debit(String userId, WalletDebitRequest request) {
-    BigDecimal amount = request.amount().setScale(2, RoundingMode.HALF_UP);
+  @Override
+  public WalletSnapshot debit(String userId, DebitWalletCommand command) {
+    return transactionPort != null
+        ? transactionPort.executeInTransaction(() -> doDebit(userId, command))
+        : doDebit(userId, command);
+  }
+
+  private WalletSnapshot doDebit(String userId, DebitWalletCommand command) {
+    BigDecimal amount = command.amount().setScale(2, RoundingMode.HALF_UP);
     if (amount.compareTo(BigDecimal.ZERO) <= 0) {
       throw new IllegalArgumentException("Le montant du débit doit être supérieur à zéro.");
     }
@@ -278,9 +307,9 @@ public class WalletService implements ManageWalletUseCase {
 
     String txRef = generateReference("WTX-");
     String description =
-        (request.description() != null && !request.description().isBlank())
-            ? request.description().trim()
-            : ("Achat chez " + (request.storeName() != null ? request.storeName() : "commerçant"));
+        (command.description() != null && !command.description().isBlank())
+            ? command.description().trim()
+            : ("Achat chez " + (command.storeName() != null ? command.storeName() : "commerçant"));
 
     WalletTransaction tx =
         WalletTransaction.builder()
@@ -291,9 +320,9 @@ public class WalletService implements ManageWalletUseCase {
             .amount(amount)
             .type(WalletTransactionType.DEBIT)
             .status("SUCCESS")
-            .storeUid(request.storeUid())
-            .storeName(request.storeName())
-            .orderReference(request.orderReference())
+            .storeUid(command.storeUid())
+            .storeName(command.storeName())
+            .orderReference(command.orderReference())
             .description(description)
             .balanceAfter(newBalance)
             .createdAt(Instant.now())
@@ -305,50 +334,31 @@ public class WalletService implements ManageWalletUseCase {
           "Wallet successfully debited: userId={}, amount={} EUR, store='{}', newBalance={} EUR, txRef={}",
           userId,
           amount,
-          request.storeName(),
+          command.storeName(),
           newBalance,
           txRef);
     }
 
-    return WalletResponse.fromDomain(savedWallet);
+    return new WalletSnapshot(savedWallet, null);
   }
 
   @Override
-  @Transactional(readOnly = true)
   public List<WalletTransaction> findTransactionsByUser(String userId) {
-    return walletTransactionPort.findByUserIdOrderByCreatedAtDesc(userId.trim());
+    String trimmed = userId.trim();
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(
+            () -> walletTransactionPort.findByUserIdOrderByCreatedAtDesc(trimmed))
+        : walletTransactionPort.findByUserIdOrderByCreatedAtDesc(trimmed);
   }
 
   @Override
-  @Transactional(readOnly = true)
   public DomainPage<WalletTransaction> findTransactionsByUser(
       String userId, DomainPageRequest pageRequest) {
-    return walletTransactionPort.findByUserIdOrderByCreatedAtDesc(userId.trim(), pageRequest);
-  }
-
-  /** Returns the ordered transaction history (newest to oldest) for the citizen (SLE-18). */
-  @Transactional(readOnly = true)
-  public List<WalletTransactionResponse> getTransactions(String userId) {
-    return findTransactionsByUser(userId).stream()
-        .map(WalletTransactionResponse::fromDomain)
-        .toList();
-  }
-
-  /** Returns paginated ordered transaction history (newest to oldest) for the citizen (SLE-18). */
-  @Transactional(readOnly = true)
-  public PageResponse<WalletTransactionResponse> getTransactions(
-      String userId, DomainPageRequest pageRequest) {
-    DomainPage<WalletTransaction> page = findTransactionsByUser(userId, pageRequest);
-    List<WalletTransactionResponse> content =
-        page.content().stream().map(WalletTransactionResponse::fromDomain).toList();
-    return new PageResponse<>(
-        content,
-        page.pageNumber(),
-        page.pageSize(),
-        page.totalElements(),
-        page.totalPages(),
-        page.pageNumber() == 0,
-        page.totalPages() == 0 || page.pageNumber() >= page.totalPages() - 1);
+    String trimmed = userId.trim();
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(
+            () -> walletTransactionPort.findByUserIdOrderByCreatedAtDesc(trimmed, pageRequest))
+        : walletTransactionPort.findByUserIdOrderByCreatedAtDesc(trimmed, pageRequest);
   }
 
   private String generateReference(String prefix) {

@@ -1,13 +1,13 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
-import fr.miage.collectivit.salesservice.application.service.MerchantOrderPickupService;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageMerchantPickupUseCase;
 import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
-import fr.miage.collectivit.salesservice.dto.MerchantStoreOrderResponse;
-import fr.miage.collectivit.salesservice.dto.ValidateStoreOrderPickupRequest;
-import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
-import fr.miage.collectivit.salesservice.security.RequiresRole;
-import fr.miage.collectivit.salesservice.security.UserRole;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.MerchantStoreOrderResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.ValidateStoreOrderPickupRequest;
+import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
+import fr.miage.collectivit.salesservice.infrastructure.security.RequiresRole;
+import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -33,7 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class MerchantOrderController {
 
-  private final MerchantOrderPickupService merchantOrderPickupService;
+  private final ManageMerchantPickupUseCase merchantOrderPickupService;
   private final StoreGatewayPort storeGatewayPort;
 
   @GetMapping
@@ -47,7 +47,10 @@ public class MerchantOrderController {
       @RequestParam(value = "status", required = false) String status,
       HttpServletRequest request) {
     verifyMerchantOwnsStore(storeUid, request);
-    return ResponseEntity.ok(merchantOrderPickupService.getStoreOrders(storeUid, status));
+    return ResponseEntity.ok(
+        merchantOrderPickupService.getStoreOrders(storeUid, status).stream()
+            .map(MerchantStoreOrderResponse::fromDomain)
+            .toList());
   }
 
   @PatchMapping("/{reference}/ready")
@@ -63,8 +66,9 @@ public class MerchantOrderController {
       HttpServletRequest request) {
     verifyMerchantOwnsStore(storeUid, request);
     return ResponseEntity.ok(
-        merchantOrderPickupService.validateStoreOrderReady(
-            storeUid, reference, requestDto.pickupDeadline()));
+        MerchantStoreOrderResponse.fromDomain(
+            merchantOrderPickupService.validateStoreOrderReady(
+                storeUid, reference, requestDto.pickupDeadline())));
   }
 
   @PatchMapping("/{reference}/pickup")
@@ -77,7 +81,8 @@ public class MerchantOrderController {
       @PathVariable UUID storeUid, @PathVariable String reference, HttpServletRequest request) {
     verifyMerchantOwnsStore(storeUid, request);
     return ResponseEntity.ok(
-        merchantOrderPickupService.markStoreOrderPickedUp(storeUid, reference));
+        MerchantStoreOrderResponse.fromDomain(
+            merchantOrderPickupService.markStoreOrderPickedUp(storeUid, reference)));
   }
 
   private void verifyMerchantOwnsStore(UUID storeUid, HttpServletRequest request) {

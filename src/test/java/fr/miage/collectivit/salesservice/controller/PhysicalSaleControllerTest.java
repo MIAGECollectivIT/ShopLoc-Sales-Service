@@ -10,13 +10,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import fr.miage.collectivit.salesservice.application.service.PhysicalSaleService;
+import fr.miage.collectivit.salesservice.domain.model.PhysicalSaleTransaction;
+import fr.miage.collectivit.salesservice.domain.port.in.ProcessPhysicalSaleUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ProcessPhysicalSaleUseCase.RecordPhysicalSaleCommand;
 import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
-import fr.miage.collectivit.salesservice.dto.PhysicalSaleRequest;
-import fr.miage.collectivit.salesservice.dto.PhysicalSaleResponse;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExceptionHandler;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.PhysicalSaleController;
-import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.PhysicalSaleRequest;
+import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Set;
@@ -35,7 +36,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 @DisplayName("PhysicalSaleController WebMvc Tests")
 class PhysicalSaleControllerTest {
 
-  @Mock private PhysicalSaleService physicalSaleService;
+  @Mock private ProcessPhysicalSaleUseCase physicalSaleService;
   @Mock private StoreGatewayPort storeClient;
 
   private MockMvc mockMvc;
@@ -61,25 +62,27 @@ class PhysicalSaleControllerTest {
         new PhysicalSaleRequest(
             storeUid, "CLI-9999", "cust-1", new BigDecimal("25.00"), "EUR", "CARD");
 
-    PhysicalSaleResponse response =
-        new PhysicalSaleResponse(
-            saleUid,
-            "TX-PHYS-1234",
-            storeUid,
-            "merchant-1",
-            "CLI-9999",
-            "cust-1",
-            new BigDecimal("25.00"),
-            "EUR",
-            new BigDecimal("5.0"),
-            "5 EUR = 1 PTS",
-            "CARD",
-            "COMPLETED",
-            Instant.now().toString());
+    PhysicalSaleTransaction tx =
+        PhysicalSaleTransaction.builder()
+            .uid(saleUid)
+            .transactionReference("TX-PHYS-1234")
+            .storeUid(storeUid)
+            .merchantId("merchant-1")
+            .clientCode("CLI-9999")
+            .customerId("cust-1")
+            .amount(new BigDecimal("25.00"))
+            .currency("EUR")
+            .pointsEarned(new BigDecimal("5.0"))
+            .pointsRateApplied("5 EUR = 1 PTS")
+            .paymentMethod("CARD")
+            .status("COMPLETED")
+            .createdAt(Instant.now())
+            .build();
 
     when(storeClient.getMerchantStoreUids(any())).thenReturn(Set.of(storeUid));
-    when(physicalSaleService.recordPhysicalSale(any(PhysicalSaleRequest.class), eq("merchant-1")))
-        .thenReturn(response);
+    when(physicalSaleService.recordPhysicalSale(
+            any(RecordPhysicalSaleCommand.class), eq("merchant-1")))
+        .thenReturn(tx);
 
     mockMvc
         .perform(
@@ -98,23 +101,24 @@ class PhysicalSaleControllerTest {
   @DisplayName("GET /v1/sales/physical/{ref} should return 200 OK for owner merchant")
   void shouldAllowOwnerMerchantToViewPhysicalSale() throws Exception {
     UUID storeUid = UUID.fromString("11111111-1111-1111-1111-111111111111");
-    PhysicalSaleResponse response =
-        new PhysicalSaleResponse(
-            UUID.randomUUID(),
-            "TX-PHYS-1234",
-            storeUid,
-            "merchant-1",
-            "CLI-9999",
-            "cust-1",
-            new BigDecimal("25.00"),
-            "EUR",
-            new BigDecimal("5.0"),
-            "5 EUR = 1 PTS",
-            "CARD",
-            "COMPLETED",
-            Instant.now().toString());
+    PhysicalSaleTransaction tx =
+        PhysicalSaleTransaction.builder()
+            .uid(UUID.randomUUID())
+            .transactionReference("TX-PHYS-1234")
+            .storeUid(storeUid)
+            .merchantId("merchant-1")
+            .clientCode("CLI-9999")
+            .customerId("cust-1")
+            .amount(new BigDecimal("25.00"))
+            .currency("EUR")
+            .pointsEarned(new BigDecimal("5.0"))
+            .pointsRateApplied("5 EUR = 1 PTS")
+            .paymentMethod("CARD")
+            .status("COMPLETED")
+            .createdAt(Instant.now())
+            .build();
 
-    when(physicalSaleService.getByReference("TX-PHYS-1234")).thenReturn(response);
+    when(physicalSaleService.getPhysicalSaleByReference("TX-PHYS-1234")).thenReturn(tx);
 
     mockMvc
         .perform(
@@ -129,23 +133,24 @@ class PhysicalSaleControllerTest {
   @DisplayName("GET /v1/sales/physical/{ref} should return 403 Forbidden for other merchant")
   void shouldDenyOtherMerchantAccess() throws Exception {
     UUID storeUid = UUID.fromString("11111111-1111-1111-1111-111111111111");
-    PhysicalSaleResponse response =
-        new PhysicalSaleResponse(
-            UUID.randomUUID(),
-            "TX-PHYS-1234",
-            storeUid,
-            "merchant-1",
-            "CLI-9999",
-            "cust-1",
-            new BigDecimal("25.00"),
-            "EUR",
-            new BigDecimal("5.0"),
-            "5 EUR = 1 PTS",
-            "CARD",
-            "COMPLETED",
-            Instant.now().toString());
+    PhysicalSaleTransaction tx =
+        PhysicalSaleTransaction.builder()
+            .uid(UUID.randomUUID())
+            .transactionReference("TX-PHYS-1234")
+            .storeUid(storeUid)
+            .merchantId("merchant-1")
+            .clientCode("CLI-9999")
+            .customerId("cust-1")
+            .amount(new BigDecimal("25.00"))
+            .currency("EUR")
+            .pointsEarned(new BigDecimal("5.0"))
+            .pointsRateApplied("5 EUR = 1 PTS")
+            .paymentMethod("CARD")
+            .status("COMPLETED")
+            .createdAt(Instant.now())
+            .build();
 
-    when(physicalSaleService.getByReference("TX-PHYS-1234")).thenReturn(response);
+    when(physicalSaleService.getPhysicalSaleByReference("TX-PHYS-1234")).thenReturn(tx);
 
     mockMvc
         .perform(
@@ -160,23 +165,24 @@ class PhysicalSaleControllerTest {
       "GET /v1/sales/physical/{ref} should return 403 when customerId is null and caller is CLIENT")
   void shouldDenyClientWhenCustomerIdNull() throws Exception {
     UUID storeUid = UUID.fromString("11111111-1111-1111-1111-111111111111");
-    PhysicalSaleResponse response =
-        new PhysicalSaleResponse(
-            UUID.randomUUID(),
-            "TX-PHYS-1234",
-            storeUid,
-            "merchant-1",
-            "CLI-9999",
-            null,
-            new BigDecimal("25.00"),
-            "EUR",
-            new BigDecimal("5.0"),
-            "5 EUR = 1 PTS",
-            "CARD",
-            "COMPLETED",
-            Instant.now().toString());
+    PhysicalSaleTransaction tx =
+        PhysicalSaleTransaction.builder()
+            .uid(UUID.randomUUID())
+            .transactionReference("TX-PHYS-1234")
+            .storeUid(storeUid)
+            .merchantId("merchant-1")
+            .clientCode("CLI-9999")
+            .customerId(null)
+            .amount(new BigDecimal("25.00"))
+            .currency("EUR")
+            .pointsEarned(new BigDecimal("5.0"))
+            .pointsRateApplied("5 EUR = 1 PTS")
+            .paymentMethod("CARD")
+            .status("COMPLETED")
+            .createdAt(Instant.now())
+            .build();
 
-    when(physicalSaleService.getByReference("TX-PHYS-1234")).thenReturn(response);
+    when(physicalSaleService.getPhysicalSaleByReference("TX-PHYS-1234")).thenReturn(tx);
 
     mockMvc
         .perform(

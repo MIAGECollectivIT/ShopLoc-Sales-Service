@@ -5,13 +5,14 @@ import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderItem;
 import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
 import fr.miage.collectivit.salesservice.domain.model.OrderStorePickup;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageMerchantPickupUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrderNotificationsUseCase;
 import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
 import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort.OrderReadyNotification;
 import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort.ReadyItem;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderStorePickupPersistencePort;
-import fr.miage.collectivit.salesservice.dto.MerchantStoreOrderResponse;
-import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
+import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -21,36 +22,59 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Manages per-store Click & Collect order preparation, mandatory pickup deadline assignment, and
  * in-store pickup confirmation (SRP — SLE-52 / SLE-279).
  */
 @Slf4j
-@Service
-@RequiredArgsConstructor
 @SuppressWarnings({
   "PMD.LawOfDemeter",
   "PMD.CouplingBetweenObjects",
   "PMD.GodClass",
   "PMD.TooManyMethods"
 })
-public class MerchantOrderPickupService {
+public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
 
   private final OrderPersistencePort orderPort;
   private final OrderStorePickupPersistencePort orderStorePickupPort;
-  private final OrderPickupNotificationService notificationService;
+  private final ManageOrderNotificationsUseCase notificationService;
   private final ApplicationEventPublisherPort eventPublisherPort;
+  private final TransactionPort transactionPort;
 
-  @Transactional(readOnly = true)
-  public List<MerchantStoreOrderResponse> getStoreOrders(UUID storeUid, String statusFilter) {
+  public MerchantOrderPickupService(
+      OrderPersistencePort orderPort,
+      OrderStorePickupPersistencePort orderStorePickupPort,
+      ManageOrderNotificationsUseCase notificationService,
+      ApplicationEventPublisherPort eventPublisherPort) {
+    this(orderPort, orderStorePickupPort, notificationService, eventPublisherPort, null);
+  }
+
+  public MerchantOrderPickupService(
+      OrderPersistencePort orderPort,
+      OrderStorePickupPersistencePort orderStorePickupPort,
+      ManageOrderNotificationsUseCase notificationService,
+      ApplicationEventPublisherPort eventPublisherPort,
+      TransactionPort transactionPort) {
+    this.orderPort = orderPort;
+    this.orderStorePickupPort = orderStorePickupPort;
+    this.notificationService = notificationService;
+    this.eventPublisherPort = eventPublisherPort;
+    this.transactionPort = transactionPort;
+  }
+
+  @Override
+  public List<MerchantStoreOrder> getStoreOrders(UUID storeUid, String statusFilter) {
     if (storeUid == null) {
       throw new IllegalArgumentException("L'identifiant du commerce est obligatoire.");
     }
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(() -> doGetStoreOrders(storeUid, statusFilter))
+        : doGetStoreOrders(storeUid, statusFilter);
+  }
+
+  private List<MerchantStoreOrder> doGetStoreOrders(UUID storeUid, String statusFilter) {
     List<Order> orders = orderPort.findSettledOrdersByStoreUid(storeUid);
     if (orders.isEmpty()) {
       return List.of();
@@ -60,8 +84,16 @@ public class MerchantOrderPickupService {
         orders, storeUid, pickupByOrderId, statusFilter);
   }
 
-  @Transactional
-  public MerchantStoreOrderResponse validateStoreOrderReady(
+  @Override
+  public MerchantStoreOrder validateStoreOrderReady(
+      UUID storeUid, String orderIdentifier, Instant pickupDeadline) {
+    return transactionPort != null
+        ? transactionPort.executeInTransaction(
+            () -> doValidateStoreOrderReady(storeUid, orderIdentifier, pickupDeadline))
+        : doValidateStoreOrderReady(storeUid, orderIdentifier, pickupDeadline);
+  }
+
+  private MerchantStoreOrder doValidateStoreOrderReady(
       UUID storeUid, String orderIdentifier, Instant pickupDeadline) {
     Instant now = Instant.now();
     validateReadyInputs(storeUid, pickupDeadline, now);
@@ -89,7 +121,7 @@ public class MerchantOrderPickupService {
     pickup.markReady(storeName, pickupDeadline, now);
 
     OrderStorePickup savedPickup = orderStorePickupPort.save(pickup);
-    MerchantStoreOrderResponse response =
+    MerchantStoreOrder response =
         MerchantStoreOrderMapper.toMerchantResponse(order, storeUid, savedPickup);
 
     notificationService.recordCustomerNotification(
@@ -115,7 +147,7 @@ public class MerchantOrderPickupService {
     return response;
   }
 
-  private static ReadyItem toReadyItem(OrderItemResponse item) {
+  private static ReadyItem toReadyItem(StoreOrderItem item) {
     return new ReadyItem(
         item.uid(),
         item.storeUid(),
@@ -129,11 +161,18 @@ public class MerchantOrderPickupService {
         item.pointsCost());
   }
 
-  @Transactional
-  public MerchantStoreOrderResponse markStoreOrderPickedUp(UUID storeUid, String orderIdentifier) {
+  @Override
+  public MerchantStoreOrder markStoreOrderPickedUp(UUID storeUid, String orderIdentifier) {
     if (storeUid == null) {
       throw new IllegalArgumentException("L'identifiant du commerce est obligatoire.");
     }
+    return transactionPort != null
+        ? transactionPort.executeInTransaction(
+            () -> doMarkStoreOrderPickedUp(storeUid, orderIdentifier))
+        : doMarkStoreOrderPickedUp(storeUid, orderIdentifier);
+  }
+
+  private MerchantStoreOrder doMarkStoreOrderPickedUp(UUID storeUid, String orderIdentifier) {
     Order order = resolvePaidOrder(orderIdentifier, true);
     requireStoreItems(order, storeUid);
 

@@ -1,6 +1,6 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.event;
 
-import fr.miage.collectivit.salesservice.event.OrderPaymentEventPublisher;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.event.OrderPaymentEventPublisher;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptEmailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

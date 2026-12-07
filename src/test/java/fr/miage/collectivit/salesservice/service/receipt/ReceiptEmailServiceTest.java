@@ -4,8 +4,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import fr.miage.collectivit.salesservice.application.service.OrderProcessingService;
-import fr.miage.collectivit.salesservice.dto.OrderResponse;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderDetails;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderResponse;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptEmailService;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptPdfService;
 import jakarta.mail.Session;
@@ -32,7 +33,7 @@ class ReceiptEmailServiceTest {
   @Mock private ObjectProvider<JavaMailSender> mailSenderProvider;
   @Mock private JavaMailSender javaMailSender;
   @Mock private ReceiptPdfService receiptPdfService;
-  @Mock private OrderProcessingService orderProcessingService;
+  @Mock private ManageOrdersUseCase orderProcessingService;
 
   private ReceiptEmailService receiptEmailService;
 
@@ -66,9 +67,9 @@ class ReceiptEmailServiceTest {
             List.of(),
             null);
 
-    when(orderProcessingService.findOrderResponse(orderRef)).thenReturn(Optional.of(orderResponse));
-    when(receiptPdfService.generateReceiptPdf(orderResponse))
-        .thenReturn("%PDF-1.4 dummy".getBytes());
+    when(orderProcessingService.findOrderDetails(orderRef))
+        .thenReturn(Optional.of(toDetails(orderResponse)));
+    when(receiptPdfService.generateReceiptPdf(any())).thenReturn("%PDF-1.4 dummy".getBytes());
 
     when(mailSenderProvider.getIfAvailable()).thenReturn(javaMailSender);
     MimeMessage mimeMessage = new MimeMessage(Session.getInstance(new Properties()));
@@ -103,9 +104,9 @@ class ReceiptEmailServiceTest {
             List.of(),
             null);
 
-    when(orderProcessingService.findOrderResponse(orderRef)).thenReturn(Optional.of(orderResponse));
-    when(receiptPdfService.generateReceiptPdf(orderResponse))
-        .thenReturn("%PDF-1.4 dummy".getBytes());
+    when(orderProcessingService.findOrderDetails(orderRef))
+        .thenReturn(Optional.of(toDetails(orderResponse)));
+    when(receiptPdfService.generateReceiptPdf(any())).thenReturn("%PDF-1.4 dummy".getBytes());
     when(mailSenderProvider.getIfAvailable()).thenReturn(null);
 
     receiptEmailService.sendReceiptEmailAsync(orderRef);
@@ -138,11 +139,33 @@ class ReceiptEmailServiceTest {
             List.of(),
             receiptSentAt);
 
-    when(orderProcessingService.findOrderResponse(orderRef)).thenReturn(Optional.of(orderResponse));
+    when(orderProcessingService.findOrderDetails(orderRef))
+        .thenReturn(Optional.of(toDetails(orderResponse)));
 
     org.assertj.core.api.Assertions.assertThatThrownBy(
             () -> receiptEmailService.resendReceiptEmail(orderRef))
         .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
         .hasMessageContaining("Veuillez patienter");
+  }
+
+  private static OrderDetails toDetails(OrderResponse r) {
+    return new OrderDetails(
+        r.uid(),
+        r.orderReference(),
+        r.customerId(),
+        r.customerEmail(),
+        r.clientCode(),
+        r.totalAmount(),
+        r.currency(),
+        r.status(),
+        r.expiresAt(),
+        r.createdAt(),
+        List.of(),
+        List.of(),
+        r.receiptSentAt(),
+        r.updatedAt(),
+        r.totalPointsCost(),
+        r.discountAmount(),
+        List.of());
   }
 }

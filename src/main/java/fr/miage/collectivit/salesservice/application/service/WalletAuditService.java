@@ -3,6 +3,7 @@ package fr.miage.collectivit.salesservice.application.service;
 import fr.miage.collectivit.salesservice.domain.model.Wallet;
 import fr.miage.collectivit.salesservice.domain.model.WalletTransaction;
 import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
+import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import fr.miage.collectivit.salesservice.domain.port.out.WalletPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.WalletTransactionPersistencePort;
 import java.math.BigDecimal;
@@ -10,19 +11,13 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Audit service recording transaction attempts and failures (SLE-15, SLE-18) in an isolated
  * transaction boundary (REQUIRES_NEW) to preserve audit trails even during rollbacks.
  */
 @Slf4j
-@Service
-@RequiredArgsConstructor
 @SuppressWarnings({
   "PMD.LawOfDemeter",
   "PMD.AvoidDuplicateLiterals",
@@ -34,10 +29,33 @@ public class WalletAuditService {
 
   private final WalletPersistencePort walletPort;
   private final WalletTransactionPersistencePort walletTransactionPort;
+  private final TransactionPort transactionPort;
+
+  public WalletAuditService(
+      WalletPersistencePort walletPort, WalletTransactionPersistencePort walletTransactionPort) {
+    this(walletPort, walletTransactionPort, null);
+  }
+
+  public WalletAuditService(
+      WalletPersistencePort walletPort,
+      WalletTransactionPersistencePort walletTransactionPort,
+      TransactionPort transactionPort) {
+    this.walletPort = walletPort;
+    this.walletTransactionPort = walletTransactionPort;
+    this.transactionPort = transactionPort;
+  }
 
   /** Records a failed reload attempt with status 'FAILED' in an independent transaction. */
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void recordFailedReload(String userId, BigDecimal amount, String failureReason) {
+    if (transactionPort != null) {
+      transactionPort.executeInNewTransaction(
+          () -> doRecordFailedReload(userId, amount, failureReason));
+    } else {
+      doRecordFailedReload(userId, amount, failureReason);
+    }
+  }
+
+  private void doRecordFailedReload(String userId, BigDecimal amount, String failureReason) {
     try {
       String trimmedUserId = userId.trim();
       Wallet wallet =

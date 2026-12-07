@@ -1,20 +1,24 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
-import fr.miage.collectivit.salesservice.application.service.OrderProcessingService;
-import fr.miage.collectivit.salesservice.client.StoreClient;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.model.DomainPage;
 import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
 import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
-import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
-import fr.miage.collectivit.salesservice.dto.OfferEvaluationResult;
-import fr.miage.collectivit.salesservice.dto.OrderResponse;
-import fr.miage.collectivit.salesservice.dto.PageResponse;
-import fr.miage.collectivit.salesservice.dto.UpdateOrderStatusRequest;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.CreateOrderCommand;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderDetails;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderItemCommand;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.CreateOrderRequest;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OfferEvaluationResult;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.PageResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.UpdateOrderStatusRequest;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptEmailService;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptPdfService;
-import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
-import fr.miage.collectivit.salesservice.security.RequiresRole;
-import fr.miage.collectivit.salesservice.security.UserRole;
+import fr.miage.collectivit.salesservice.infrastructure.client.StoreClient;
+import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
+import fr.miage.collectivit.salesservice.infrastructure.security.RequiresRole;
+import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -58,7 +62,7 @@ public class OrderController {
   private static final String CODE_401 = "401";
   private static final String MSG_UNAUTHORIZED = "Unauthorized - Bearer token required";
 
-  private final OrderProcessingService orderProcessingService;
+  private final ManageOrdersUseCase orderProcessingService;
   private final ReceiptPdfService receiptPdfService;
   private final ReceiptEmailService receiptEmailService;
   private final StoreClient storeClient;
@@ -83,9 +87,9 @@ public class OrderController {
     String userEmail = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_EMAIL);
     String clientCode = (String) request.getAttribute(JwtAuthInterceptor.ATTR_CLIENT_CODE);
 
-    OrderResponse response =
-        orderProcessingService.createOrder(requestDto, userId, userEmail, clientCode);
-    return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    OrderDetails details =
+        orderProcessingService.createOrder(toCommand(requestDto), userId, userEmail, clientCode);
+    return ResponseEntity.status(HttpStatus.CREATED).body(OrderResponse.fromDomain(details));
   }
 
   @PostMapping("/preview")
@@ -97,7 +101,31 @@ public class OrderController {
   public ResponseEntity<OfferEvaluationResult> previewOrder(
       @Valid @RequestBody CreateOrderRequest requestDto, HttpServletRequest request) {
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
-    return ResponseEntity.ok(orderProcessingService.previewOrder(requestDto, userId));
+    return ResponseEntity.ok(
+        OfferEvaluationResult.fromDomain(
+            orderProcessingService.previewOrder(toCommand(requestDto), userId)));
+  }
+
+  private static CreateOrderCommand toCommand(CreateOrderRequest requestDto) {
+    if (requestDto == null) {
+      return null;
+    }
+    List<OrderItemCommand> items =
+        requestDto.items() == null
+            ? List.of()
+            : requestDto.items().stream()
+                .map(
+                    i ->
+                        new OrderItemCommand(
+                            i.storeUid(),
+                            i.storeName(),
+                            i.productUid(),
+                            i.productName(),
+                            i.unitPrice(),
+                            i.quantity(),
+                            i.resolvedItemType()))
+                .toList();
+    return new CreateOrderCommand(items, requestDto.customerEmail());
   }
 
   @GetMapping("/customers/{userId}/stores/{storeUid}/has-purchase")
@@ -160,7 +188,10 @@ public class OrderController {
     String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
 
-    return ResponseEntity.ok(orderProcessingService.getOrders(userId, role));
+    return ResponseEntity.ok(
+        orderProcessingService.getOrders(userId, role).stream()
+            .map(OrderResponse::fromDomain)
+            .toList());
   }
 
   @GetMapping("/page")
@@ -178,9 +209,18 @@ public class OrderController {
     String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
 
-    return ResponseEntity.ok(
+    DomainPage<OrderDetails> page =
         orderProcessingService.getOrders(
-            userId, role, new DomainPageRequest(pageable.getPageNumber(), pageable.getPageSize())));
+            userId, role, new DomainPageRequest(pageable.getPageNumber(), pageable.getPageSize()));
+    List<OrderResponse> content = page.content().stream().map(OrderResponse::fromDomain).toList();
+    return ResponseEntity.ok(
+        PageResponse.from(
+            new DomainPage<>(
+                content,
+                page.pageNumber(),
+                page.pageSize(),
+                page.totalElements(),
+                page.totalPages())));
   }
 
   @GetMapping("/{reference}")
@@ -204,9 +244,9 @@ public class OrderController {
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
     String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
 
-    OrderResponse order = orderProcessingService.getOrderByReference(reference);
+    OrderDetails order = orderProcessingService.getOrderByReference(reference);
     verifyOrderReadAccess(order, role, userId, rawToken);
-    return ResponseEntity.ok(order);
+    return ResponseEntity.ok(OrderResponse.fromDomain(order));
   }
 
   @PostMapping("/{reference}/itinerary")
@@ -221,17 +261,21 @@ public class OrderController {
         @ApiResponse(responseCode = CODE_401, description = MSG_UNAUTHORIZED),
         @ApiResponse(responseCode = "404", description = "Order not found")
       })
-  public ResponseEntity<fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryResponse>
+  public ResponseEntity<
+          fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary
+              .OptimizeItineraryResponse>
       getOrderItinerary(
           @PathVariable String reference,
           @RequestBody(required = false)
-              fr.miage.collectivit.salesservice.dto.itinerary.OrderItineraryRequest request,
+              fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary
+                      .OrderItineraryRequest
+                  request,
           HttpServletRequest httpRequest) {
     String role = (String) httpRequest.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
     String userId = (String) httpRequest.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
     String rawToken = (String) httpRequest.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
 
-    OrderResponse order = orderProcessingService.getOrderByReference(reference);
+    OrderDetails order = orderProcessingService.getOrderByReference(reference);
     verifyOrderReadAccess(order, role, userId, rawToken);
 
     if (order.storeSummaries() == null || order.storeSummaries().isEmpty()) {
@@ -241,7 +285,7 @@ public class OrderController {
 
     List<UUID> storeUids =
         order.storeSummaries().stream()
-            .map(fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse::storeUid)
+            .map(ManageOrdersUseCase.OrderStoreSummary::storeUid)
             .filter(Objects::nonNull)
             .distinct()
             .toList();
@@ -257,24 +301,31 @@ public class OrderController {
     return ResponseEntity.ok(response);
   }
 
-  private fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryRequest
+  private fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary
+          .OptimizeItineraryRequest
       buildOptimizeRequest(
           List<UUID> storeUids,
-          fr.miage.collectivit.salesservice.dto.itinerary.OrderItineraryRequest request) {
+          fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary
+                  .OrderItineraryRequest
+              request) {
     if (request == null) {
-      return new fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryRequest(
+      return new fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary
+          .OptimizeItineraryRequest(
           storeUids,
           null,
           null,
           null,
-          fr.miage.collectivit.salesservice.dto.itinerary.TransportMode.DRIVING,
+          fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary
+              .TransportMode.DRIVING,
           null);
     }
     var transportMode =
         request.transportMode() != null
             ? request.transportMode()
-            : fr.miage.collectivit.salesservice.dto.itinerary.TransportMode.DRIVING;
-    return new fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryRequest(
+            : fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary
+                .TransportMode.DRIVING;
+    return new fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary
+        .OptimizeItineraryRequest(
         storeUids,
         request.originLatitude(),
         request.originLongitude(),
@@ -306,7 +357,7 @@ public class OrderController {
     String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
     String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
-    OrderResponse existingOrder = orderProcessingService.getOrderByReference(reference);
+    OrderDetails existingOrder = orderProcessingService.getOrderByReference(reference);
     verifyOrderReadAccess(existingOrder, role, userId, rawToken);
 
     boolean isPaidTransition = OrderStatus.PAID.name().equalsIgnoreCase(requestDto.status());
@@ -329,7 +380,8 @@ public class OrderController {
     }
 
     return ResponseEntity.ok(
-        orderProcessingService.updateOrderStatus(reference, requestDto.status()));
+        OrderResponse.fromDomain(
+            orderProcessingService.updateOrderStatus(reference, requestDto.status())));
   }
 
   @GetMapping("/{identifier}/receipt")
@@ -352,7 +404,8 @@ public class OrderController {
       @PathVariable String identifier, HttpServletRequest request) {
     String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
-    OrderResponse order = orderProcessingService.getOrderByReference(identifier);
+    OrderResponse order =
+        OrderResponse.fromDomain(orderProcessingService.getOrderByReference(identifier));
 
     verifyReceiptDownloadAccess(order, role, userId);
 
@@ -387,7 +440,8 @@ public class OrderController {
       @PathVariable String identifier, HttpServletRequest request) {
     String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
-    OrderResponse order = orderProcessingService.getOrderByReference(identifier);
+    OrderResponse order =
+        OrderResponse.fromDomain(orderProcessingService.getOrderByReference(identifier));
 
     verifyReceiptDownloadAccess(order, role, userId);
 
@@ -421,7 +475,7 @@ public class OrderController {
   }
 
   private void verifyOrderReadAccess(
-      OrderResponse order, String role, String userId, String rawToken) {
+      OrderDetails order, String role, String userId, String rawToken) {
     if (UserRole.ADMIN.name().equalsIgnoreCase(role)) {
       return;
     }

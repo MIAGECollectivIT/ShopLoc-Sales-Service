@@ -10,15 +10,15 @@ import fr.miage.collectivit.salesservice.application.service.OrderProcessingServ
 import fr.miage.collectivit.salesservice.domain.model.LoyaltyHoldResult;
 import fr.miage.collectivit.salesservice.domain.model.LoyaltyHoldResult.ReservedGiftItem;
 import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.CreateOrderCommand;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderDetails;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderItemCommand;
 import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
 import fr.miage.collectivit.salesservice.domain.port.out.LoyaltyHoldPort;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.PaymentTransactionPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.domain.port.out.WalletTransactionPersistencePort;
-import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
-import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
-import fr.miage.collectivit.salesservice.dto.OrderResponse;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -74,11 +74,11 @@ class OrderProcessingGiftTest {
                 List.of(new ReservedGiftItem(storeUid, giftUid, "Mug", 150, 1))));
     when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-    OrderResponse response =
+    OrderDetails response =
         service.createOrder(
-            new CreateOrderRequest(
+            new CreateOrderCommand(
                 List.of(
-                    new CreateOrderItemRequest(
+                    new OrderItemCommand(
                         storeUid,
                         "Boutique",
                         productUid,
@@ -86,7 +86,7 @@ class OrderProcessingGiftTest {
                         new BigDecimal("10.00"),
                         1,
                         OrderItemType.PRODUCT),
-                    new CreateOrderItemRequest(
+                    new OrderItemCommand(
                         storeUid,
                         "Boutique",
                         giftUid,
@@ -94,7 +94,6 @@ class OrderProcessingGiftTest {
                         BigDecimal.ZERO,
                         1,
                         OrderItemType.GIFT)),
-                null,
                 "client@test.fr"),
             "user-1",
             "client@test.fr");
@@ -111,9 +110,9 @@ class OrderProcessingGiftTest {
     assertThatThrownBy(
             () ->
                 service.createOrder(
-                    new CreateOrderRequest(
+                    new CreateOrderCommand(
                         List.of(
-                            new CreateOrderItemRequest(
+                            new OrderItemCommand(
                                 storeUid,
                                 "Boutique",
                                 giftUid,
@@ -121,7 +120,6 @@ class OrderProcessingGiftTest {
                                 BigDecimal.ZERO,
                                 1,
                                 OrderItemType.GIFT)),
-                        null,
                         "client@test.fr"),
                     "user-1",
                     "client@test.fr"))
@@ -134,9 +132,9 @@ class OrderProcessingGiftTest {
     assertThatThrownBy(
             () ->
                 service.createOrder(
-                    new CreateOrderRequest(
+                    new CreateOrderCommand(
                         List.of(
-                            new CreateOrderItemRequest(
+                            new OrderItemCommand(
                                 storeUid,
                                 "Boutique",
                                 giftUid,
@@ -144,7 +142,6 @@ class OrderProcessingGiftTest {
                                 new BigDecimal("5.00"),
                                 1,
                                 OrderItemType.GIFT)),
-                        null,
                         "client@test.fr"),
                     "user-1",
                     "client@test.fr"))

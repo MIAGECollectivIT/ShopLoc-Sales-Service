@@ -12,55 +12,53 @@ import fr.miage.collectivit.salesservice.domain.port.out.BankGatewayPort.BankAut
 import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.TransactionApprovedMessage;
 import fr.miage.collectivit.salesservice.domain.port.out.PaymentTransactionPersistencePort;
-import fr.miage.collectivit.salesservice.dto.PageResponse;
-import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationRequest;
-import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationResponse;
-import fr.miage.collectivit.salesservice.dto.UserPaymentTransactionResponse;
+import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
-@Service
 @SuppressWarnings("PMD.TooManyMethods")
 public class PaymentService implements ProcessPaymentUseCase {
 
   private final BankGatewayPort bankGatewayPort;
   private final PaymentTransactionPersistencePort paymentTransactionPort;
   private final OrderEventPublisherPort eventPublisherPort;
-
-  @Autowired(required = false)
-  private TransactionTemplate transactionTemplate;
+  private final TransactionPort transactionPort;
 
   public PaymentService(
       BankGatewayPort bankGatewayPort, PaymentTransactionPersistencePort paymentTransactionPort) {
-    this(bankGatewayPort, paymentTransactionPort, null);
+    this(bankGatewayPort, paymentTransactionPort, null, null);
   }
 
-  @Autowired
   public PaymentService(
       BankGatewayPort bankGatewayPort,
       PaymentTransactionPersistencePort paymentTransactionPort,
-      @Autowired(required = false) OrderEventPublisherPort eventPublisherPort) {
+      OrderEventPublisherPort eventPublisherPort) {
+    this(bankGatewayPort, paymentTransactionPort, eventPublisherPort, null);
+  }
+
+  public PaymentService(
+      BankGatewayPort bankGatewayPort,
+      PaymentTransactionPersistencePort paymentTransactionPort,
+      OrderEventPublisherPort eventPublisherPort,
+      TransactionPort transactionPort) {
     this.bankGatewayPort = bankGatewayPort;
     this.paymentTransactionPort = paymentTransactionPort;
     this.eventPublisherPort = eventPublisherPort;
+    this.transactionPort = transactionPort;
   }
 
+  @Override
   @SuppressWarnings("PMD.LawOfDemeter")
-  public PaymentAuthorizationResponse authorizePayment(
-      PaymentAuthorizationRequest request, String userId) {
+  public PaymentTransaction authorizePayment(AuthorizePaymentCommand command, String userId) {
     BankAuthResult gatewayResponse =
         bankGatewayPort.authorize(
             new BankAuthCommand(
-                request.amount(), request.currency(), request.reference(), request.paymentToken()));
+                command.amount(), command.currency(), command.reference(), command.paymentToken()));
 
     if (!PaymentTransaction.RG001_APPROVED_STATUS.equals(gatewayResponse.status())) {
       throw new PaymentGatewayException(
@@ -80,12 +78,12 @@ public class PaymentService implements ProcessPaymentUseCase {
         PaymentTransaction.builder()
             .uid(UUID.randomUUID())
             .transactionId(transactionId)
-            .reference(request.reference().trim())
-            .amount(request.amount())
-            .currency(request.currency().trim().toUpperCase(Locale.ROOT))
+            .reference(command.reference().trim())
+            .amount(command.amount())
+            .currency(command.currency().trim().toUpperCase(Locale.ROOT))
             .status(PaymentTransaction.RG001_APPROVED_STATUS)
             .authorizationCode(authorizationCode)
-            .paymentMethodToken(request.paymentToken().trim())
+            .paymentMethodToken(command.paymentToken().trim())
             .userId(userId)
             .createdAt(parseInstantOrDefault(gatewayResponse.timestamp()))
             .build();
@@ -103,12 +101,12 @@ public class PaymentService implements ProcessPaymentUseCase {
           saved.getCurrency());
     }
 
-    return PaymentAuthorizationResponse.fromDomain(saved);
+    return saved;
   }
 
   private PaymentTransaction saveTransaction(PaymentTransaction transaction) {
-    return transactionTemplate != null
-        ? transactionTemplate.execute(status -> paymentTransactionPort.save(transaction))
+    return transactionPort != null
+        ? transactionPort.executeInTransaction(() -> paymentTransactionPort.save(transaction))
         : paymentTransactionPort.save(transaction);
   }
 
@@ -128,59 +126,45 @@ public class PaymentService implements ProcessPaymentUseCase {
             saved.getCreatedAt()));
   }
 
-  @Transactional(readOnly = true)
-  public PaymentAuthorizationResponse getByReference(String reference) {
-    return PaymentAuthorizationResponse.fromDomain(findPaymentByReference(reference));
-  }
-
   @Override
-  @Transactional(readOnly = true)
   public PaymentTransaction findPaymentByReference(String reference) {
-    return paymentTransactionPort
-        .findFirstByReferenceOrderByCreatedAtDesc(reference)
-        .orElseThrow(() -> new PaymentNotFoundException(reference));
-  }
-
-  @Transactional(readOnly = true)
-  public List<UserPaymentTransactionResponse> getUserTransactions(
-      String userId, Instant from, Instant to) {
-    return findUserApprovedPayments(userId, from, to).stream()
-        .map(UserPaymentTransactionResponse::fromDomain)
-        .toList();
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(
+            () ->
+                paymentTransactionPort
+                    .findFirstByReferenceOrderByCreatedAtDesc(reference)
+                    .orElseThrow(() -> new PaymentNotFoundException(reference)))
+        : paymentTransactionPort
+            .findFirstByReferenceOrderByCreatedAtDesc(reference)
+            .orElseThrow(() -> new PaymentNotFoundException(reference));
   }
 
   @Override
-  @Transactional(readOnly = true)
   public List<PaymentTransaction> findUserApprovedPayments(
       String userId, Instant from, Instant to) {
     validateUserTransactionsQuery(userId, from, to);
-    return paymentTransactionPort.findByUserIdAndStatusAndCreatedAtBetweenOrderByCreatedAtDesc(
-        userId.trim(), PaymentTransaction.RG001_APPROVED_STATUS, from, to);
-  }
-
-  @Transactional(readOnly = true)
-  public PageResponse<UserPaymentTransactionResponse> getUserTransactions(
-      String userId, Instant from, Instant to, DomainPageRequest pageRequest) {
-    DomainPage<PaymentTransaction> page = findUserApprovedPayments(userId, from, to, pageRequest);
-    List<UserPaymentTransactionResponse> content =
-        page.content().stream().map(UserPaymentTransactionResponse::fromDomain).toList();
-    return new PageResponse<>(
-        content,
-        page.pageNumber(),
-        page.pageSize(),
-        page.totalElements(),
-        page.totalPages(),
-        page.pageNumber() == 0,
-        page.totalPages() == 0 || page.pageNumber() >= page.totalPages() - 1);
+    String trimmed = userId.trim();
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(
+            () ->
+                paymentTransactionPort.findByUserIdAndStatusAndCreatedAtBetweenOrderByCreatedAtDesc(
+                    trimmed, PaymentTransaction.RG001_APPROVED_STATUS, from, to))
+        : paymentTransactionPort.findByUserIdAndStatusAndCreatedAtBetweenOrderByCreatedAtDesc(
+            trimmed, PaymentTransaction.RG001_APPROVED_STATUS, from, to);
   }
 
   @Override
-  @Transactional(readOnly = true)
   public DomainPage<PaymentTransaction> findUserApprovedPayments(
       String userId, Instant from, Instant to, DomainPageRequest pageRequest) {
     validateUserTransactionsQuery(userId, from, to);
-    return paymentTransactionPort.findByUserIdAndStatusAndCreatedAtBetweenOrderByCreatedAtDesc(
-        userId.trim(), PaymentTransaction.RG001_APPROVED_STATUS, from, to, pageRequest);
+    String trimmed = userId.trim();
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(
+            () ->
+                paymentTransactionPort.findByUserIdAndStatusAndCreatedAtBetweenOrderByCreatedAtDesc(
+                    trimmed, PaymentTransaction.RG001_APPROVED_STATUS, from, to, pageRequest))
+        : paymentTransactionPort.findByUserIdAndStatusAndCreatedAtBetweenOrderByCreatedAtDesc(
+            trimmed, PaymentTransaction.RG001_APPROVED_STATUS, from, to, pageRequest);
   }
 
   private void validateUserTransactionsQuery(String userId, Instant from, Instant to) {
@@ -197,12 +181,18 @@ public class PaymentService implements ProcessPaymentUseCase {
   }
 
   @Override
-  @Transactional(readOnly = true)
   public String getUserIdByReference(String reference) {
-    return paymentTransactionPort
-        .findFirstByReferenceOrderByCreatedAtDesc(reference)
-        .map(PaymentTransaction::getUserId)
-        .orElse(null);
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(
+            () ->
+                paymentTransactionPort
+                    .findFirstByReferenceOrderByCreatedAtDesc(reference)
+                    .map(PaymentTransaction::getUserId)
+                    .orElse(null))
+        : paymentTransactionPort
+            .findFirstByReferenceOrderByCreatedAtDesc(reference)
+            .map(PaymentTransaction::getUserId)
+            .orElse(null);
   }
 
   private boolean hasText(String value) {

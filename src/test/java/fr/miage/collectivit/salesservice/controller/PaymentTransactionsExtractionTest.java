@@ -35,7 +35,7 @@ class PaymentTransactionsExtractionTest {
   }
 
   private String generateTestToken(String userId, String role) {
-    return fr.miage.collectivit.salesservice.security.TestJwtTokens.generateToken(
+    return fr.miage.collectivit.salesservice.infrastructure.security.TestJwtTokens.generateToken(
         role, userId + "@example.com", userId, UUID.randomUUID().toString(), "CL99999");
   }
 

@@ -10,9 +10,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import fr.miage.collectivit.salesservice.bdd.common.AbstractScenario;
 import fr.miage.collectivit.salesservice.bdd.common.ScenarioContext;
-import fr.miage.collectivit.salesservice.client.BankGatewayClient;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.entity.PaymentTransaction;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.repository.PaymentTransactionRepository;
+import fr.miage.collectivit.salesservice.infrastructure.client.BankGatewayClient;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;

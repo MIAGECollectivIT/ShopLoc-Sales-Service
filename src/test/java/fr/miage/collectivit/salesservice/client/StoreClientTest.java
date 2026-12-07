@@ -1,4 +1,4 @@
-package fr.miage.collectivit.salesservice.client;
+package fr.miage.collectivit.salesservice.infrastructure.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -9,8 +9,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import fr.miage.collectivit.salesservice.domain.exception.StoreServiceUnavailableException;
-import fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryRequest;
-import fr.miage.collectivit.salesservice.dto.itinerary.TransportMode;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary.OptimizeItineraryRequest;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.itinerary.TransportMode;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;

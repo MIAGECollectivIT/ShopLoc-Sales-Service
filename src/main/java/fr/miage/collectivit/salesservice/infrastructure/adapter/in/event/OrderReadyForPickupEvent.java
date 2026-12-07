@@ -1,6 +1,6 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.event;
 
-import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderItemResponse;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;

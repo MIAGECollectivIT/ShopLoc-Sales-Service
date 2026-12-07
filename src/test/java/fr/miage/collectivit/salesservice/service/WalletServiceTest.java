@@ -8,21 +8,20 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import fr.miage.collectivit.salesservice.application.service.PaymentService;
 import fr.miage.collectivit.salesservice.application.service.WalletAuditService;
 import fr.miage.collectivit.salesservice.application.service.WalletService;
 import fr.miage.collectivit.salesservice.domain.exception.InsufficientWalletBalanceException;
+import fr.miage.collectivit.salesservice.domain.model.PaymentTransaction;
 import fr.miage.collectivit.salesservice.domain.model.Wallet;
 import fr.miage.collectivit.salesservice.domain.model.WalletTransaction;
 import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageWalletUseCase.DebitWalletCommand;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageWalletUseCase.ReloadWalletCommand;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageWalletUseCase.WalletSnapshot;
+import fr.miage.collectivit.salesservice.domain.port.in.ProcessPaymentUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ProcessPaymentUseCase.AuthorizePaymentCommand;
 import fr.miage.collectivit.salesservice.domain.port.out.WalletPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.WalletTransactionPersistencePort;
-import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationRequest;
-import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationResponse;
-import fr.miage.collectivit.salesservice.dto.WalletDebitRequest;
-import fr.miage.collectivit.salesservice.dto.WalletReloadRequest;
-import fr.miage.collectivit.salesservice.dto.WalletResponse;
-import fr.miage.collectivit.salesservice.dto.WalletTransactionResponse;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -42,7 +41,7 @@ class WalletServiceTest {
 
   @Mock private WalletPersistencePort walletRepository;
   @Mock private WalletTransactionPersistencePort walletTransactionRepository;
-  @Mock private PaymentService paymentService;
+  @Mock private ProcessPaymentUseCase paymentService;
   @Mock private WalletAuditService walletAuditService;
 
   @InjectMocks private WalletService walletService;
@@ -71,11 +70,11 @@ class WalletServiceTest {
   void shouldReturnExistingWalletBalance() {
     when(walletRepository.findByUserId(USER_ID)).thenReturn(Optional.of(wallet));
 
-    WalletResponse response = walletService.getWallet(USER_ID);
+    WalletSnapshot response = walletService.getWallet(USER_ID);
 
-    assertThat(response.userId()).isEqualTo(USER_ID);
-    assertThat(response.balance()).isEqualByComparingTo("20.00");
-    assertThat(response.currency()).isEqualTo("EUR");
+    assertThat(response.wallet().getUserId()).isEqualTo(USER_ID);
+    assertThat(response.wallet().getBalance()).isEqualByComparingTo("20.00");
+    assertThat(response.wallet().getCurrency()).isEqualTo("EUR");
   }
 
   @Test
@@ -83,10 +82,10 @@ class WalletServiceTest {
   void shouldReturnZeroBalanceForNewUser() {
     when(walletRepository.findByUserId(USER_ID)).thenReturn(Optional.empty());
 
-    WalletResponse response = walletService.getWallet(USER_ID);
+    WalletSnapshot response = walletService.getWallet(USER_ID);
 
-    assertThat(response.userId()).isEqualTo(USER_ID);
-    assertThat(response.balance()).isEqualByComparingTo("0.00");
+    assertThat(response.wallet().getUserId()).isEqualTo(USER_ID);
+    assertThat(response.wallet().getBalance()).isEqualByComparingTo("0.00");
   }
 
   @Test
@@ -95,25 +94,25 @@ class WalletServiceTest {
     when(walletRepository.findByUserIdForUpdate(USER_ID)).thenReturn(Optional.of(wallet));
     when(walletRepository.save(any(Wallet.class))).thenAnswer(i -> i.getArgument(0));
 
-    PaymentAuthorizationResponse mockAuth =
-        new PaymentAuthorizationResponse(
-            "TRANSACTION_APPROVED",
-            "AUTH-999",
-            "TX-123",
-            new BigDecimal("30.00"),
-            "EUR",
-            "WRL-12345",
-            Instant.now().toString(),
-            "RG001");
-    when(paymentService.authorizePayment(any(PaymentAuthorizationRequest.class), eq(USER_ID)))
+    PaymentTransaction mockAuth =
+        PaymentTransaction.builder()
+            .status("TRANSACTION_APPROVED")
+            .authorizationCode("AUTH-999")
+            .transactionId("TX-123")
+            .amount(new BigDecimal("30.00"))
+            .currency("EUR")
+            .reference("WRL-12345")
+            .createdAt(Instant.now())
+            .build();
+    when(paymentService.authorizePayment(any(AuthorizePaymentCommand.class), eq(USER_ID)))
         .thenReturn(mockAuth);
 
-    WalletReloadRequest reloadRequest =
-        new WalletReloadRequest(new BigDecimal("30.00"), "tok_visa_4242");
+    ReloadWalletCommand reloadRequest =
+        new ReloadWalletCommand(new BigDecimal("30.00"), "tok_visa_4242", null);
 
-    WalletResponse response = walletService.reload(USER_ID, reloadRequest);
+    WalletSnapshot response = walletService.reload(USER_ID, reloadRequest);
 
-    assertThat(response.balance()).isEqualByComparingTo("50.00");
+    assertThat(response.wallet().getBalance()).isEqualByComparingTo("50.00");
     verify(walletTransactionRepository).save(any(WalletTransaction.class));
   }
 
@@ -138,12 +137,12 @@ class WalletServiceTest {
         .thenReturn(Optional.of(existingTx));
     when(walletRepository.findByUserId(USER_ID)).thenReturn(Optional.of(wallet));
 
-    WalletReloadRequest reloadRequest =
-        new WalletReloadRequest(new BigDecimal("30.00"), "tok_visa_4242", "idem-key-duplicate");
+    ReloadWalletCommand reloadRequest =
+        new ReloadWalletCommand(new BigDecimal("30.00"), "tok_visa_4242", "idem-key-duplicate");
 
-    WalletResponse response = walletService.reload(USER_ID, reloadRequest, "idem-key-duplicate");
+    WalletSnapshot response = walletService.reload(USER_ID, reloadRequest);
 
-    assertThat(response.balance()).isEqualByComparingTo("20.00");
+    assertThat(response.wallet().getBalance()).isEqualByComparingTo("20.00");
     verify(paymentService, never()).authorizePayment(any(), any());
     verify(walletRepository, never()).save(any());
   }
@@ -155,8 +154,8 @@ class WalletServiceTest {
             eq(USER_ID), eq(WalletTransactionType.TOPUP), any(Instant.class)))
         .thenReturn(new BigDecimal("230.00"));
 
-    WalletReloadRequest reloadRequest =
-        new WalletReloadRequest(new BigDecimal("30.00"), "tok_visa_4242");
+    ReloadWalletCommand reloadRequest =
+        new ReloadWalletCommand(new BigDecimal("30.00"), "tok_visa_4242", null);
 
     assertThatThrownBy(() -> walletService.reload(USER_ID, reloadRequest))
         .isInstanceOf(IllegalArgumentException.class)
@@ -196,10 +195,10 @@ class WalletServiceTest {
     when(walletTransactionRepository.findByUserIdAndIdempotencyKey(USER_ID, "idem-expired"))
         .thenReturn(Optional.of(oldTx));
 
-    WalletReloadRequest reloadRequest =
-        new WalletReloadRequest(new BigDecimal("30.00"), "tok_visa_4242", "idem-expired");
+    ReloadWalletCommand reloadRequest =
+        new ReloadWalletCommand(new BigDecimal("30.00"), "tok_visa_4242", "idem-expired");
 
-    assertThatThrownBy(() -> walletService.reload(USER_ID, reloadRequest, "idem-expired"))
+    assertThatThrownBy(() -> walletService.reload(USER_ID, reloadRequest))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("La clé d'idempotence a expiré");
 
@@ -211,11 +210,11 @@ class WalletServiceTest {
       "SLE-15: Do not credit wallet when bank payment fails with exception and record audit failure")
   void shouldNotCreditWalletWhenBankFails() {
     when(walletRepository.findByUserIdForUpdate(USER_ID)).thenReturn(Optional.of(wallet));
-    when(paymentService.authorizePayment(any(PaymentAuthorizationRequest.class), eq(USER_ID)))
+    when(paymentService.authorizePayment(any(AuthorizePaymentCommand.class), eq(USER_ID)))
         .thenThrow(new RuntimeException("Bank gateway communication error"));
 
-    WalletReloadRequest reloadRequest =
-        new WalletReloadRequest(new BigDecimal("30.00"), "tok_visa_4242");
+    ReloadWalletCommand reloadRequest =
+        new ReloadWalletCommand(new BigDecimal("30.00"), "tok_visa_4242", null);
 
     assertThatThrownBy(() -> walletService.reload(USER_ID, reloadRequest))
         .isInstanceOf(RuntimeException.class)
@@ -262,8 +261,8 @@ class WalletServiceTest {
   @Test
   @DisplayName("SLE-15: Reject reload below strict floor 5.00 €")
   void shouldRejectReloadBelowMinimum() {
-    WalletReloadRequest reloadRequest =
-        new WalletReloadRequest(new BigDecimal("4.99"), "tok_visa_4242");
+    ReloadWalletCommand reloadRequest =
+        new ReloadWalletCommand(new BigDecimal("4.99"), "tok_visa_4242", null);
 
     assertThatThrownBy(() -> walletService.reload(USER_ID, reloadRequest))
         .isInstanceOf(IllegalArgumentException.class)
@@ -273,8 +272,8 @@ class WalletServiceTest {
   @Test
   @DisplayName("SLE-15: Reject reload above strict ceiling 100.00 €")
   void shouldRejectReloadAboveMaximum() {
-    WalletReloadRequest reloadRequest =
-        new WalletReloadRequest(new BigDecimal("100.01"), "tok_visa_4242");
+    ReloadWalletCommand reloadRequest =
+        new ReloadWalletCommand(new BigDecimal("100.01"), "tok_visa_4242", null);
 
     assertThatThrownBy(() -> walletService.reload(USER_ID, reloadRequest))
         .isInstanceOf(IllegalArgumentException.class)
@@ -287,17 +286,17 @@ class WalletServiceTest {
     when(walletRepository.findByUserIdForUpdate(USER_ID)).thenReturn(Optional.of(wallet));
     when(walletRepository.save(any(Wallet.class))).thenAnswer(i -> i.getArgument(0));
 
-    WalletDebitRequest debitRequest =
-        new WalletDebitRequest(
+    DebitWalletCommand debitRequest =
+        new DebitWalletCommand(
             new BigDecimal("12.50"),
             STORE_UID,
             "Boulangerie Le Moulin Doré",
             "ORD-123",
             "Achat pain");
 
-    WalletResponse response = walletService.debit(USER_ID, debitRequest);
+    WalletSnapshot response = walletService.debit(USER_ID, debitRequest);
 
-    assertThat(response.balance()).isEqualByComparingTo("7.50");
+    assertThat(response.wallet().getBalance()).isEqualByComparingTo("7.50");
     verify(walletTransactionRepository).save(any(WalletTransaction.class));
   }
 
@@ -306,8 +305,8 @@ class WalletServiceTest {
   void shouldRejectDebitWhenInsufficientFunds() {
     when(walletRepository.findByUserIdForUpdate(USER_ID)).thenReturn(Optional.of(wallet));
 
-    WalletDebitRequest debitRequest =
-        new WalletDebitRequest(
+    DebitWalletCommand debitRequest =
+        new DebitWalletCommand(
             new BigDecimal("25.00"),
             STORE_UID,
             "Boulangerie Le Moulin Doré",
@@ -353,15 +352,15 @@ class WalletServiceTest {
     when(walletTransactionRepository.findByUserIdOrderByCreatedAtDesc(USER_ID))
         .thenReturn(List.of(tx2, tx1));
 
-    List<WalletTransactionResponse> history = walletService.getTransactions(USER_ID);
+    List<WalletTransaction> history = walletService.findTransactionsByUser(USER_ID);
 
     assertThat(history).hasSize(2);
-    assertThat(history.get(0).uid()).isEqualTo(tx2.getUid());
-    assertThat(history.get(0).storeUid()).isEqualTo(STORE_UID);
-    assertThat(history.get(0).transactionReference()).isEqualTo("WTX-002");
-    assertThat(history.get(0).storeName()).isEqualTo("Boulangerie Le Moulin Doré");
-    assertThat(history.get(0).type()).isEqualTo(WalletTransactionType.DEBIT);
-    assertThat(history.get(1).transactionReference()).isEqualTo("WTX-001");
-    assertThat(history.get(1).type()).isEqualTo(WalletTransactionType.TOPUP);
+    assertThat(history.get(0).getUid()).isEqualTo(tx2.getUid());
+    assertThat(history.get(0).getStoreUid()).isEqualTo(STORE_UID);
+    assertThat(history.get(0).getTransactionReference()).isEqualTo("WTX-002");
+    assertThat(history.get(0).getStoreName()).isEqualTo("Boulangerie Le Moulin Doré");
+    assertThat(history.get(0).getType()).isEqualTo(WalletTransactionType.DEBIT);
+    assertThat(history.get(1).getTransactionReference()).isEqualTo("WTX-001");
+    assertThat(history.get(1).getType()).isEqualTo(WalletTransactionType.TOPUP);
   }
 }

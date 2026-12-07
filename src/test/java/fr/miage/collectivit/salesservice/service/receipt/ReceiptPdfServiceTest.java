@@ -3,9 +3,9 @@ package fr.miage.collectivit.salesservice.service.receipt;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
-import fr.miage.collectivit.salesservice.dto.OrderResponse;
-import fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderItemResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderStoreSummaryResponse;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptPdfService;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;

@@ -8,18 +8,18 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import fr.miage.collectivit.salesservice.application.service.MerchantOrderPickupService;
-import fr.miage.collectivit.salesservice.application.service.OrderPickupNotificationService;
 import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderItem;
 import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
 import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
 import fr.miage.collectivit.salesservice.domain.model.OrderStorePickup;
 import fr.miage.collectivit.salesservice.domain.model.StorePickupStatus;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageMerchantPickupUseCase.MerchantStoreOrder;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrderNotificationsUseCase;
 import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
 import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort.OrderReadyNotification;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderStorePickupPersistencePort;
-import fr.miage.collectivit.salesservice.dto.MerchantStoreOrderResponse;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -46,7 +46,7 @@ class MerchantOrderPickupServiceTest {
 
   @Mock private OrderPersistencePort orderRepository;
   @Mock private OrderStorePickupPersistencePort orderStorePickupRepository;
-  @Mock private OrderPickupNotificationService notificationService;
+  @Mock private ManageOrderNotificationsUseCase notificationService;
   @Mock private ApplicationEventPublisherPort eventPublisher;
 
   private MerchantOrderPickupService service;
@@ -117,10 +117,10 @@ class MerchantOrderPickupServiceTest {
     when(orderStorePickupRepository.findByOrderIdInAndStoreUid(List.of(42L), STORE_A))
         .thenReturn(List.of());
 
-    List<MerchantStoreOrderResponse> results = service.getStoreOrders(STORE_A, null);
+    List<MerchantStoreOrder> results = service.getStoreOrders(STORE_A, null);
 
     assertThat(results).hasSize(1);
-    MerchantStoreOrderResponse dto = results.get(0);
+    MerchantStoreOrder dto = results.get(0);
     assertThat(dto.orderReference()).isEqualTo("CMD-CC-20261207-0001");
     assertThat(dto.storeUid()).isEqualTo(STORE_A);
     assertThat(dto.storeName()).isEqualTo("Boulangerie du Centre");
@@ -145,7 +145,7 @@ class MerchantOrderPickupServiceTest {
     when(orderStorePickupRepository.save(any(OrderStorePickup.class)))
         .thenAnswer(inv -> inv.getArgument(0));
 
-    MerchantStoreOrderResponse res =
+    MerchantStoreOrder res =
         service.validateStoreOrderReady(STORE_A, "CMD-CC-20261207-0002", deadline);
 
     assertThat(res.pickupStatus()).isEqualTo(StorePickupStatus.READY_FOR_PICKUP.name());
@@ -192,7 +192,7 @@ class MerchantOrderPickupServiceTest {
     when(orderStorePickupRepository.save(any(OrderStorePickup.class)))
         .thenAnswer(inv -> inv.getArgument(0));
 
-    MerchantStoreOrderResponse res =
+    MerchantStoreOrder res =
         service.validateStoreOrderReady(STORE_A, "CMD-CC-20261207-0003", extendedDeadline);
 
     assertThat(res.pickupStatus()).isEqualTo(StorePickupStatus.READY_FOR_PICKUP.name());
@@ -264,8 +264,7 @@ class MerchantOrderPickupServiceTest {
         .thenAnswer(inv -> inv.getArgument(0));
     when(orderStorePickupRepository.findByOrderId(42L)).thenReturn(List.of(pickupA));
 
-    MerchantStoreOrderResponse res =
-        service.markStoreOrderPickedUp(STORE_A, "CMD-CC-20261207-PARTIAL");
+    MerchantStoreOrder res = service.markStoreOrderPickedUp(STORE_A, "CMD-CC-20261207-PARTIAL");
 
     assertThat(res.pickupStatus()).isEqualTo(StorePickupStatus.PICKED_UP.name());
     assertThat(res.pickedUpAt()).isNotNull();
@@ -310,8 +309,7 @@ class MerchantOrderPickupServiceTest {
     when(orderStorePickupRepository.findByOrderId(42L)).thenReturn(List.of(pickupA, pickupB));
     when(orderRepository.save(order)).thenReturn(order);
 
-    MerchantStoreOrderResponse res =
-        service.markStoreOrderPickedUp(STORE_B, "CMD-CC-20261207-FULL");
+    MerchantStoreOrder res = service.markStoreOrderPickedUp(STORE_B, "CMD-CC-20261207-FULL");
 
     assertThat(res.pickupStatus()).isEqualTo(StorePickupStatus.PICKED_UP.name());
     assertThat(order.getStatus()).isEqualTo(OrderStatus.COMPLETED);

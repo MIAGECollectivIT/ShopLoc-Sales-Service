@@ -11,7 +11,6 @@ import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderPickupNotification;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderPickupNotificationPersistencePort;
-import fr.miage.collectivit.salesservice.dto.OrderPickupNotificationResponse;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -94,8 +93,7 @@ class OrderPickupNotificationServiceTest {
     assertThatThrownBy(() -> service.markNotificationRead("other-user", notifUid))
         .isInstanceOf(ForbiddenException.class);
 
-    OrderPickupNotificationResponse updated = service.markNotificationRead("cust-123", notifUid);
-    assertThat(updated.read()).isTrue();
-    assertThat(updated.readAt()).isNotNull();
+    OrderPickupNotification updated = service.markNotificationRead("cust-123", notifUid);
+    assertThat(updated.getReadAt()).isNotNull();
   }
 }

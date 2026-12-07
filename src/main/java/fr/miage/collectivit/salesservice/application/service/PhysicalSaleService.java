@@ -9,9 +9,7 @@ import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort
 import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.PhysicalPaymentMessage;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.TransactionApprovedMessage;
 import fr.miage.collectivit.salesservice.domain.port.out.PhysicalSaleTransactionPersistencePort;
-import fr.miage.collectivit.salesservice.dto.MerchantLoyaltyRateDto;
-import fr.miage.collectivit.salesservice.dto.PhysicalSaleRequest;
-import fr.miage.collectivit.salesservice.dto.PhysicalSaleResponse;
+import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -21,13 +19,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
-@Service
 public class PhysicalSaleService implements ProcessPhysicalSaleUseCase {
 
   private static final DateTimeFormatter DATE_FORMATTER =
@@ -36,30 +29,38 @@ public class PhysicalSaleService implements ProcessPhysicalSaleUseCase {
   private final PhysicalSaleTransactionPersistencePort physicalSalePort;
   private final LoyaltyRatePort loyaltyRatePort;
   private final OrderEventPublisherPort eventPublisherPort;
-
-  @Autowired(required = false)
-  private TransactionTemplate transactionTemplate;
+  private final TransactionPort transactionPort;
 
   public PhysicalSaleService(
       PhysicalSaleTransactionPersistencePort physicalSalePort, LoyaltyRatePort loyaltyRatePort) {
-    this(physicalSalePort, loyaltyRatePort, null);
+    this(physicalSalePort, loyaltyRatePort, null, null);
   }
 
-  @Autowired
   public PhysicalSaleService(
       PhysicalSaleTransactionPersistencePort physicalSalePort,
       LoyaltyRatePort loyaltyRatePort,
-      @Autowired(required = false) OrderEventPublisherPort eventPublisherPort) {
+      OrderEventPublisherPort eventPublisherPort) {
+    this(physicalSalePort, loyaltyRatePort, eventPublisherPort, null);
+  }
+
+  public PhysicalSaleService(
+      PhysicalSaleTransactionPersistencePort physicalSalePort,
+      LoyaltyRatePort loyaltyRatePort,
+      OrderEventPublisherPort eventPublisherPort,
+      TransactionPort transactionPort) {
     this.physicalSalePort = physicalSalePort;
     this.loyaltyRatePort = loyaltyRatePort;
     this.eventPublisherPort = eventPublisherPort;
+    this.transactionPort = transactionPort;
   }
 
+  @Override
   @SuppressWarnings("PMD.LawOfDemeter")
-  public PhysicalSaleResponse recordPhysicalSale(PhysicalSaleRequest request, String callerUserId) {
-    MerchantLoyaltyRate loyaltyRate = loyaltyRatePort.getStoreLoyaltyRate(request.storeUid());
+  public PhysicalSaleTransaction recordPhysicalSale(
+      RecordPhysicalSaleCommand command, String callerUserId) {
+    MerchantLoyaltyRate loyaltyRate = loyaltyRatePort.getStoreLoyaltyRate(command.storeUid());
 
-    BigDecimal normalizedAmount = request.amount().setScale(2, RoundingMode.HALF_UP);
+    BigDecimal normalizedAmount = command.amount().setScale(2, RoundingMode.HALF_UP);
     BigDecimal pointsEarned = calculatePoints(normalizedAmount, loyaltyRate);
     String rateApplied =
         String.format(
@@ -71,20 +72,20 @@ public class PhysicalSaleService implements ProcessPhysicalSaleUseCase {
     String transactionReference = generateTransactionReference();
     String effectiveMerchantId = hasText(callerUserId) ? callerUserId.trim() : "ANONYMOUS_MERCHANT";
     String currency =
-        hasText(request.currency()) ? request.currency().trim().toUpperCase(Locale.ROOT) : "EUR";
+        hasText(command.currency()) ? command.currency().trim().toUpperCase(Locale.ROOT) : "EUR";
     String paymentMethod =
-        hasText(request.paymentMethod())
-            ? request.paymentMethod().trim().toUpperCase(Locale.ROOT)
+        hasText(command.paymentMethod())
+            ? command.paymentMethod().trim().toUpperCase(Locale.ROOT)
             : "PHYSICAL";
 
     PhysicalSaleTransaction transaction =
         PhysicalSaleTransaction.builder()
             .uid(UUID.randomUUID())
             .transactionReference(transactionReference)
-            .storeUid(request.storeUid())
+            .storeUid(command.storeUid())
             .merchantId(effectiveMerchantId)
-            .clientCode(request.clientCode().trim().toUpperCase(Locale.ROOT))
-            .customerId(hasText(request.customerId()) ? request.customerId().trim() : null)
+            .clientCode(command.clientCode().trim().toUpperCase(Locale.ROOT))
+            .customerId(hasText(command.customerId()) ? command.customerId().trim() : null)
             .amount(normalizedAmount)
             .currency(currency)
             .pointsEarned(pointsEarned)
@@ -95,8 +96,8 @@ public class PhysicalSaleService implements ProcessPhysicalSaleUseCase {
             .build();
 
     PhysicalSaleTransaction saved =
-        transactionTemplate != null
-            ? transactionTemplate.execute(status -> physicalSalePort.save(transaction))
+        transactionPort != null
+            ? transactionPort.executeInTransaction(() -> physicalSalePort.save(transaction))
             : physicalSalePort.save(transaction);
     if (saved != null) {
       publishKafkaEvents(saved);
@@ -114,7 +115,7 @@ public class PhysicalSaleService implements ProcessPhysicalSaleUseCase {
           saved.getPointsRateApplied());
     }
 
-    return PhysicalSaleResponse.fromDomain(saved);
+    return saved;
   }
 
   @SuppressWarnings("PMD.LawOfDemeter")
@@ -146,15 +147,16 @@ public class PhysicalSaleService implements ProcessPhysicalSaleUseCase {
   }
 
   @Override
-  @Transactional(readOnly = true)
   public Optional<PhysicalSaleTransaction> findPhysicalSaleByReference(String reference) {
-    return physicalSalePort.findByTransactionReference(reference);
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(
+            () -> physicalSalePort.findByTransactionReference(reference))
+        : physicalSalePort.findByTransactionReference(reference);
   }
 
-  @Transactional(readOnly = true)
-  public PhysicalSaleResponse getByReference(String reference) {
+  @Override
+  public PhysicalSaleTransaction getPhysicalSaleByReference(String reference) {
     return findPhysicalSaleByReference(reference)
-        .map(PhysicalSaleResponse::fromDomain)
         .orElseThrow(() -> new PhysicalSaleNotFoundException(reference));
   }
 
@@ -176,16 +178,6 @@ public class PhysicalSaleService implements ProcessPhysicalSaleUseCase {
     BigDecimal two = BigDecimal.valueOf(2);
     BigDecimal halfSteps = rawPoints.multiply(two).setScale(0, RoundingMode.FLOOR);
     return halfSteps.divide(two, 1, RoundingMode.UNNECESSARY);
-  }
-
-  public BigDecimal calculatePoints(BigDecimal amount, MerchantLoyaltyRateDto rate) {
-    if (rate == null) {
-      return BigDecimal.ZERO.setScale(1, RoundingMode.UNNECESSARY);
-    }
-    return calculatePoints(
-        amount,
-        new MerchantLoyaltyRate(
-            rate.storeUid(), rate.euroAmount(), rate.pointsReward(), rate.isCustom()));
   }
 
   private String generateTransactionReference() {

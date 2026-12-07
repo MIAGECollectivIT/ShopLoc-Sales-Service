@@ -10,6 +10,9 @@ import fr.miage.collectivit.salesservice.domain.model.LoyaltyHoldCommand;
 import fr.miage.collectivit.salesservice.domain.model.LoyaltyHoldCommand.HoldItem;
 import fr.miage.collectivit.salesservice.domain.model.LoyaltyHoldResult;
 import fr.miage.collectivit.salesservice.domain.model.LoyaltyHoldResult.ReservedGiftItem;
+import fr.miage.collectivit.salesservice.domain.model.OfferEvaluation;
+import fr.miage.collectivit.salesservice.domain.model.OfferEvaluation.FreeProductGrant;
+import fr.miage.collectivit.salesservice.domain.model.OfferEvaluation.OfferItemInput;
 import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderItem;
 import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
@@ -27,16 +30,8 @@ import fr.miage.collectivit.salesservice.domain.port.out.OrderPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderStorePickupPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.PaymentTransactionPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
+import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import fr.miage.collectivit.salesservice.domain.port.out.WalletTransactionPersistencePort;
-import fr.miage.collectivit.salesservice.dto.AppliedOfferDto;
-import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
-import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
-import fr.miage.collectivit.salesservice.dto.OfferEvaluationResult;
-import fr.miage.collectivit.salesservice.dto.OfferEvaluationResult.FreeProductGrant;
-import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
-import fr.miage.collectivit.salesservice.dto.OrderResponse;
-import fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse;
-import fr.miage.collectivit.salesservice.dto.PageResponse;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -54,20 +49,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Service responsible for processing and managing multi-store click & collect orders, calculating
  * amounts, locking items under PENDING_PAYMENT status, and tracking expiration.
  */
-@Service
-@RequiredArgsConstructor
 @Slf4j
 @SuppressWarnings({
   "PMD.LawOfDemeter",
@@ -91,33 +78,67 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   private final ApplicationEventPublisherPort applicationEventPublisher;
   private final PaymentTransactionPersistencePort paymentTransactionRepository;
   private final WalletTransactionPersistencePort walletTransactionRepository;
-
-  @Autowired(required = false)
-  private TransactionTemplate transactionTemplate;
-
-  @Autowired(required = false)
-  private OfferEvaluationService offerEvaluationService;
-
-  @Autowired(required = false)
+  private final TransactionPort transactionPort;
+  private final OfferEvaluationService offerEvaluationService;
   private LoyaltyHoldPort loyaltyHoldClient;
+  private final OrderStorePickupPersistencePort orderStorePickupRepository;
+  private final AppliedOfferCodecPort appliedOfferCodec;
 
-  @Autowired(required = false)
-  private OrderStorePickupPersistencePort orderStorePickupRepository;
+  public OrderProcessingService(
+      OrderPersistencePort orderRepository,
+      StoreGatewayPort storeClient,
+      ApplicationEventPublisherPort applicationEventPublisher,
+      PaymentTransactionPersistencePort paymentTransactionRepository,
+      WalletTransactionPersistencePort walletTransactionRepository) {
+    this(
+        orderRepository,
+        storeClient,
+        applicationEventPublisher,
+        paymentTransactionRepository,
+        walletTransactionRepository,
+        null,
+        null,
+        null,
+        null,
+        null);
+  }
 
-  @Autowired(required = false)
-  private AppliedOfferCodecPort appliedOfferCodec;
+  @SuppressWarnings("PMD.ExcessiveParameterList")
+  public OrderProcessingService(
+      OrderPersistencePort orderRepository,
+      StoreGatewayPort storeClient,
+      ApplicationEventPublisherPort applicationEventPublisher,
+      PaymentTransactionPersistencePort paymentTransactionRepository,
+      WalletTransactionPersistencePort walletTransactionRepository,
+      TransactionPort transactionPort,
+      OfferEvaluationService offerEvaluationService,
+      LoyaltyHoldPort loyaltyHoldClient,
+      OrderStorePickupPersistencePort orderStorePickupRepository,
+      AppliedOfferCodecPort appliedOfferCodec) {
+    this.orderRepository = orderRepository;
+    this.storeClient = storeClient;
+    this.applicationEventPublisher = applicationEventPublisher;
+    this.paymentTransactionRepository = paymentTransactionRepository;
+    this.walletTransactionRepository = walletTransactionRepository;
+    this.transactionPort = transactionPort;
+    this.offerEvaluationService = offerEvaluationService;
+    this.loyaltyHoldClient = loyaltyHoldClient;
+    this.orderStorePickupRepository = orderStorePickupRepository;
+    this.appliedOfferCodec = appliedOfferCodec;
+  }
 
-  public OfferEvaluationResult previewOrder(CreateOrderRequest request, String customerId) {
+  @Override
+  public OfferEvaluation previewOrder(CreateOrderCommand request, String customerId) {
     if (request == null || request.items() == null || request.items().isEmpty()) {
-      return new OfferEvaluationResult(
+      return new OfferEvaluation(
           BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, List.of(), List.of());
     }
-    List<CreateOrderItemRequest> productItems =
+    List<OrderItemCommand> productItems =
         request.items().stream()
             .filter(i -> i.resolvedItemType() == OrderItemType.PRODUCT)
             .toList();
     if (productItems.isEmpty()) {
-      return new OfferEvaluationResult(
+      return new OfferEvaluation(
           BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, List.of(), List.of());
     }
     if (offerEvaluationService == null) {
@@ -125,18 +146,20 @@ public class OrderProcessingService implements ManageOrdersUseCase {
           productItems.stream()
               .map(i -> i.unitPrice().multiply(BigDecimal.valueOf(i.quantity())))
               .reduce(BigDecimal.ZERO, BigDecimal::add);
-      return new OfferEvaluationResult(total, BigDecimal.ZERO, total, false, List.of(), List.of());
+      return new OfferEvaluation(total, BigDecimal.ZERO, total, false, List.of(), List.of());
     }
-    return offerEvaluationService.evaluate(productItems, customerId);
+    return offerEvaluationService.evaluate(toOfferInputs(productItems), customerId);
   }
 
-  public OrderResponse createOrder(
-      CreateOrderRequest request, String customerId, String customerEmail) {
+  @Override
+  public OrderDetails createOrder(
+      CreateOrderCommand request, String customerId, String customerEmail) {
     return createOrder(request, customerId, customerEmail, null);
   }
 
-  public OrderResponse createOrder(
-      CreateOrderRequest request,
+  @Override
+  public OrderDetails createOrder(
+      CreateOrderCommand request,
       String customerId,
       String customerEmail,
       String authenticatedClientCode) {
@@ -146,11 +169,11 @@ public class OrderProcessingService implements ManageOrdersUseCase {
 
     validateItemPrices(request.items());
 
-    List<CreateOrderItemRequest> productItems =
+    List<OrderItemCommand> productItems =
         request.items().stream()
             .filter(i -> i.resolvedItemType() == OrderItemType.PRODUCT)
             .toList();
-    List<CreateOrderItemRequest> giftItems =
+    List<OrderItemCommand> giftItems =
         request.items().stream().filter(i -> i.resolvedItemType() == OrderItemType.GIFT).toList();
     if (!giftItems.isEmpty()) {
       validateGiftsHaveStoreProduct(productItems, giftItems);
@@ -160,13 +183,13 @@ public class OrderProcessingService implements ManageOrdersUseCase {
       }
     }
 
-    OfferEvaluationResult offerEvaluation =
+    OfferEvaluation offerEvaluation =
         offerEvaluationService != null && !productItems.isEmpty()
-            ? offerEvaluationService.evaluate(productItems, customerId)
+            ? offerEvaluationService.evaluate(toOfferInputs(productItems), customerId)
             : null;
     List<ReservedItem> reservedItems = reserveStock(productItems);
     List<FreeProductGrant> confirmedFreeProducts = new ArrayList<>();
-    List<AppliedOfferDto> confirmedAppliedOffers =
+    List<AppliedOffer> confirmedAppliedOffers =
         offerEvaluation != null ? new ArrayList<>(offerEvaluation.appliedOffers()) : List.of();
     if (offerEvaluation != null && !offerEvaluation.freeProducts().isEmpty()) {
       for (FreeProductGrant grant : offerEvaluation.freeProducts()) {
@@ -206,8 +229,8 @@ public class OrderProcessingService implements ManageOrdersUseCase {
       if (!giftItems.isEmpty()) {
         holdCreated = reserveGiftHold(order, giftItems, customerId);
       }
-      return transactionTemplate != null
-          ? transactionTemplate.execute(status -> persistAndMapOrder(order))
+      return transactionPort != null
+          ? transactionPort.executeInTransaction(() -> persistAndMapOrder(order))
           : persistAndMapOrder(order);
     } catch (RuntimeException ex) {
       rollbackReservedStock(reservedItems);
@@ -218,8 +241,17 @@ public class OrderProcessingService implements ManageOrdersUseCase {
     }
   }
 
+  private static List<OfferItemInput> toOfferInputs(List<OrderItemCommand> productItems) {
+    return productItems.stream()
+        .map(
+            i ->
+                new OfferItemInput(
+                    i.storeUid(), i.storeName(), i.productUid(), i.unitPrice(), i.quantity()))
+        .toList();
+  }
+
   private boolean reserveGiftHold(
-      Order order, List<CreateOrderItemRequest> giftItems, String customerId) {
+      Order order, List<OrderItemCommand> giftItems, String customerId) {
     if (customerId == null || customerId.isBlank()) {
       throw new ForbiddenException("Authentification requise pour commander un cadeau fidélité.");
     }
@@ -263,31 +295,37 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   }
 
   @Override
-  @Transactional(readOnly = true)
   public boolean hasCustomerPurchasedInStore(String userId, UUID storeUid) {
     if (userId == null || userId.isBlank() || storeUid == null) {
       return false;
     }
-    return orderRepository.existsSettledOrderForCustomerAndStore(userId.trim(), storeUid);
+    String trimmed = userId.trim();
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(
+            () -> orderRepository.existsSettledOrderForCustomerAndStore(trimmed, storeUid))
+        : orderRepository.existsSettledOrderForCustomerAndStore(trimmed, storeUid);
   }
 
   @Override
-  @Transactional(readOnly = true)
   public List<UUID> getCustomerPurchasedStoreUids(String userId) {
     if (userId == null || userId.isBlank()) {
       return List.of();
     }
-    return orderRepository.findSettledStoreUidsByCustomerId(userId.trim());
+    String trimmed = userId.trim();
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(
+            () -> orderRepository.findSettledStoreUidsByCustomerId(trimmed))
+        : orderRepository.findSettledStoreUidsByCustomerId(trimmed);
   }
 
   private Order buildOrderEntity(
-      CreateOrderRequest request,
+      CreateOrderCommand request,
       String customerId,
       String customerEmail,
       String authenticatedClientCode,
-      OfferEvaluationResult offerEvaluation,
+      OfferEvaluation offerEvaluation,
       List<FreeProductGrant> confirmedFreeProducts,
-      List<AppliedOfferDto> confirmedAppliedOffers) {
+      List<AppliedOffer> confirmedAppliedOffers) {
     String effectiveEmail =
         (customerEmail != null && !customerEmail.isBlank())
             ? customerEmail
@@ -315,7 +353,7 @@ public class OrderProcessingService implements ManageOrdersUseCase {
             .build();
 
     BigDecimal totalOrderAmount = BigDecimal.ZERO;
-    for (CreateOrderItemRequest itemReq : request.items()) {
+    for (OrderItemCommand itemReq : request.items()) {
       BigDecimal lineTotal = itemReq.unitPrice().multiply(BigDecimal.valueOf(itemReq.quantity()));
       totalOrderAmount = totalOrderAmount.add(lineTotal);
       order.addItem(
@@ -361,7 +399,7 @@ public class OrderProcessingService implements ManageOrdersUseCase {
     return order;
   }
 
-  private OrderResponse persistAndMapOrder(Order order) {
+  private OrderDetails persistAndMapOrder(Order order) {
     Order saved = orderRepository.save(order);
     if (log.isInfoEnabled()) {
       log.info(
@@ -374,8 +412,14 @@ public class OrderProcessingService implements ManageOrdersUseCase {
     return mapToResponse(saved);
   }
 
-  @Transactional(readOnly = true)
-  public List<OrderResponse> getOrders(String callerUserId, String callerRole) {
+  @Override
+  public List<OrderDetails> getOrders(String callerUserId, String callerRole) {
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(() -> doGetOrders(callerUserId, callerRole))
+        : doGetOrders(callerUserId, callerRole);
+  }
+
+  private List<OrderDetails> doGetOrders(String callerUserId, String callerRole) {
     List<Order> orders;
     if (ROLE_ADMIN.equalsIgnoreCase(callerRole)) {
       orders = orderRepository.findAll();
@@ -390,8 +434,16 @@ public class OrderProcessingService implements ManageOrdersUseCase {
         .toList();
   }
 
-  @Transactional(readOnly = true)
-  public PageResponse<OrderResponse> getOrders(
+  @Override
+  public DomainPage<OrderDetails> getOrders(
+      String callerUserId, String callerRole, DomainPageRequest pageRequest) {
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(
+            () -> doGetOrdersPage(callerUserId, callerRole, pageRequest))
+        : doGetOrdersPage(callerUserId, callerRole, pageRequest);
+  }
+
+  private DomainPage<OrderDetails> doGetOrdersPage(
       String callerUserId, String callerRole, DomainPageRequest pageRequest) {
     DomainPage<Order> orders;
     if (ROLE_ADMIN.equalsIgnoreCase(callerRole)) {
@@ -402,17 +454,16 @@ public class OrderProcessingService implements ManageOrdersUseCase {
       orders = new DomainPage<>(List.of(), pageRequest.page(), pageRequest.size(), 0, 0);
     }
     Map<Long, Map<UUID, OrderStorePickup>> pickupsByOrder = loadPickupsForOrders(orders.content());
-    List<OrderResponse> mapped =
+    List<OrderDetails> mapped =
         orders.content().stream()
             .map(o -> mapToResponse(o, pickupsByOrder.getOrDefault(o.getId(), Map.of())))
             .toList();
-    return PageResponse.from(
-        new DomainPage<>(
-            mapped,
-            orders.pageNumber(),
-            orders.pageSize(),
-            orders.totalElements(),
-            orders.totalPages()));
+    return new DomainPage<>(
+        mapped,
+        orders.pageNumber(),
+        orders.pageSize(),
+        orders.totalElements(),
+        orders.totalPages());
   }
 
   @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
@@ -436,12 +487,12 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   }
 
   @Override
-  @Transactional(readOnly = true)
   public Optional<Order> resolveDomainOrder(String identifier) {
-    return resolveOrder(identifier);
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(() -> resolveOrder(identifier))
+        : resolveOrder(identifier);
   }
 
-  @Transactional(readOnly = true)
   public Optional<Order> resolveOrder(String identifier) {
     if (identifier == null || identifier.isBlank()) {
       return Optional.empty();
@@ -464,8 +515,19 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   }
 
   @Override
-  @Transactional(readOnly = true)
   public void verifyOrderPaymentSettled(String orderReference) {
+    if (transactionPort != null) {
+      transactionPort.executeReadOnly(
+          () -> {
+            doVerifyOrderPaymentSettled(orderReference);
+            return null;
+          });
+    } else {
+      doVerifyOrderPaymentSettled(orderReference);
+    }
+  }
+
+  private void doVerifyOrderPaymentSettled(String orderReference) {
     Order order =
         resolveOrder(orderReference)
             .orElseThrow(
@@ -500,7 +562,8 @@ public class OrderProcessingService implements ManageOrdersUseCase {
     }
   }
 
-  public void verifyMerchantOwnsOrderStore(OrderResponse order, String rawBearerToken) {
+  @Override
+  public void verifyMerchantOwnsOrderStore(OrderDetails order, String rawBearerToken) {
     Set<UUID> merchantStoreUids = storeClient.getMerchantStoreUids(rawBearerToken);
     if (merchantStoreUids.isEmpty()) {
       throw new ForbiddenException(
@@ -521,8 +584,14 @@ public class OrderProcessingService implements ManageOrdersUseCase {
     }
   }
 
-  @Transactional(readOnly = true)
-  public OrderResponse getOrderByReference(String identifier) {
+  @Override
+  public OrderDetails getOrderByReference(String identifier) {
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(() -> doGetOrderByReference(identifier))
+        : doGetOrderByReference(identifier);
+  }
+
+  private OrderDetails doGetOrderByReference(String identifier) {
     Order order =
         resolveOrder(identifier)
             .orElseThrow(
@@ -533,18 +602,31 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   }
 
   /**
-   * Resolves an order by reference, UID, or ID and maps it to {@link OrderResponse} within a
+   * Resolves an order by reference, UID, or ID and maps it to {@link OrderDetails} within a
    * read-only transaction so lazy associations (such as {@code items}) are initialized safely.
    */
-  @Transactional(readOnly = true)
-  public Optional<OrderResponse> findOrderResponse(String identifier) {
-    return resolveOrder(identifier).map(this::mapToResponse);
+  @Override
+  public Optional<OrderDetails> findOrderDetails(String identifier) {
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(() -> resolveOrder(identifier).map(this::mapToResponse))
+        : resolveOrder(identifier).map(this::mapToResponse);
   }
 
   /** Marks the receipt email as sent for the given order reference inside a transaction. */
   @Override
-  @Transactional
   public void markReceiptSent(String orderReference) {
+    if (transactionPort != null) {
+      transactionPort.executeInTransaction(
+          () -> {
+            doMarkReceiptSent(orderReference);
+            return null;
+          });
+    } else {
+      doMarkReceiptSent(orderReference);
+    }
+  }
+
+  private void doMarkReceiptSent(String orderReference) {
     resolveOrder(orderReference)
         .ifPresent(
             order -> {
@@ -553,8 +635,14 @@ public class OrderProcessingService implements ManageOrdersUseCase {
             });
   }
 
-  @Transactional
-  public OrderResponse updateOrderStatus(String identifier, String newStatus) {
+  @Override
+  public OrderDetails updateOrderStatus(String identifier, String newStatus) {
+    return transactionPort != null
+        ? transactionPort.executeInTransaction(() -> doUpdateOrderStatus(identifier, newStatus))
+        : doUpdateOrderStatus(identifier, newStatus);
+  }
+
+  private OrderDetails doUpdateOrderStatus(String identifier, String newStatus) {
     Order order =
         resolveOrder(identifier)
             .orElseThrow(
@@ -605,9 +693,19 @@ public class OrderProcessingService implements ManageOrdersUseCase {
    * reserved stock in Store Service.
    */
   @Override
-  @Scheduled(fixedDelay = 60_000L)
-  @Transactional
   public void expirePendingOrders() {
+    if (transactionPort != null) {
+      transactionPort.executeInTransaction(
+          () -> {
+            doExpirePendingOrders();
+            return null;
+          });
+    } else {
+      doExpirePendingOrders();
+    }
+  }
+
+  private void doExpirePendingOrders() {
     Instant now = Instant.now();
     List<Order> expiredOrders =
         orderRepository.findByStatusAndExpiresAtBefore(OrderStatus.PENDING_PAYMENT, now);
@@ -627,7 +725,7 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   }
 
   @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
-  public OrderResponse mapToResponse(Order order) {
+  public OrderDetails mapToResponse(Order order) {
     Map<UUID, OrderStorePickup> storePickups = new LinkedHashMap<>();
     if (orderStorePickupRepository != null && order.getId() != null) {
       for (OrderStorePickup p : orderStorePickupRepository.findByOrderId(order.getId())) {
@@ -640,15 +738,15 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   }
 
   @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
-  private OrderResponse mapToResponse(
+  private OrderDetails mapToResponse(
       Order order, Map<UUID, OrderStorePickup> storePickupsByStoreUid) {
-    List<OrderItemResponse> itemResponses = new ArrayList<>();
-    Map<UUID, List<OrderItemResponse>> storeItemsMap = new LinkedHashMap<>();
+    List<OrderItemDetails> itemResponses = new ArrayList<>();
+    Map<UUID, List<OrderItemDetails>> storeItemsMap = new LinkedHashMap<>();
     Map<UUID, String> storeNamesMap = new LinkedHashMap<>();
 
     for (OrderItem item : order.getItems()) {
-      OrderItemResponse itemResp =
-          new OrderItemResponse(
+      OrderItemDetails itemResp =
+          new OrderItemDetails(
               item.getUid(),
               item.getStoreUid(),
               item.getStoreName(),
@@ -667,17 +765,17 @@ public class OrderProcessingService implements ManageOrdersUseCase {
       }
     }
 
-    List<OrderStoreSummaryResponse> storeSummaries = new ArrayList<>();
-    for (Map.Entry<UUID, List<OrderItemResponse>> entry : storeItemsMap.entrySet()) {
+    List<OrderStoreSummary> storeSummaries = new ArrayList<>();
+    for (Map.Entry<UUID, List<OrderItemDetails>> entry : storeItemsMap.entrySet()) {
       UUID storeUid = entry.getKey();
-      List<OrderItemResponse> storeItems = entry.getValue();
+      List<OrderItemDetails> storeItems = entry.getValue();
 
       BigDecimal subtotal =
           storeItems.stream()
-              .map(OrderItemResponse::totalPrice)
+              .map(OrderItemDetails::totalPrice)
               .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-      int count = storeItems.stream().mapToInt(OrderItemResponse::quantity).sum();
+      int count = storeItems.stream().mapToInt(OrderItemDetails::quantity).sum();
 
       String storeName = storeNamesMap.getOrDefault(storeUid, "Commerce " + storeUid);
       OrderStorePickup pickup =
@@ -689,7 +787,7 @@ public class OrderProcessingService implements ManageOrdersUseCase {
               : (order.getStatus() == OrderStatus.COMPLETED ? order.getUpdatedAt() : null);
 
       storeSummaries.add(
-          new OrderStoreSummaryResponse(
+          new OrderStoreSummary(
               storeUid,
               storeName,
               subtotal,
@@ -701,7 +799,7 @@ public class OrderProcessingService implements ManageOrdersUseCase {
               pickedUpAt));
     }
 
-    return new OrderResponse(
+    return new OrderDetails(
         order.getUid(),
         order.getOrderReference(),
         order.getCustomerId(),
@@ -721,52 +819,24 @@ public class OrderProcessingService implements ManageOrdersUseCase {
         deserializeAppliedOffers(order.getAppliedOffersJson()));
   }
 
-  private String serializeAppliedOffers(List<AppliedOfferDto> offers) {
+  private String serializeAppliedOffers(List<AppliedOffer> offers) {
     if (appliedOfferCodec == null || offers == null || offers.isEmpty()) {
       return null;
     }
-    List<AppliedOffer> domainOffers =
-        offers.stream()
-            .map(
-                o ->
-                    new AppliedOffer(
-                        o.offerUid(),
-                        o.storeUid(),
-                        o.title(),
-                        o.offerType(),
-                        o.discountAmount(),
-                        o.freeProductUid(),
-                        o.freeProductName(),
-                        o.targetProductUid(),
-                        o.targetProductName()))
-            .toList();
-    return appliedOfferCodec.serialize(domainOffers);
+    return appliedOfferCodec.serialize(offers);
   }
 
-  private List<AppliedOfferDto> deserializeAppliedOffers(String json) {
+  private List<AppliedOffer> deserializeAppliedOffers(String json) {
     if (appliedOfferCodec == null || json == null || json.isBlank()) {
       return List.of();
     }
-    return appliedOfferCodec.deserialize(json).stream()
-        .map(
-            o ->
-                new AppliedOfferDto(
-                    o.offerUid(),
-                    o.storeUid(),
-                    o.title(),
-                    o.offerType(),
-                    o.discountAmount(),
-                    o.freeProductUid(),
-                    o.freeProductName(),
-                    o.targetProductUid(),
-                    o.targetProductName()))
-        .toList();
+    return appliedOfferCodec.deserialize(json);
   }
 
-  private List<ReservedItem> reserveStock(List<CreateOrderItemRequest> items) {
+  private List<ReservedItem> reserveStock(List<OrderItemCommand> items) {
     List<ReservedItem> reservedItems = new ArrayList<>();
     try {
-      for (CreateOrderItemRequest itemReq : items) {
+      for (OrderItemCommand itemReq : items) {
         storeClient.updateStock(itemReq.storeUid(), itemReq.productUid(), -itemReq.quantity());
         reservedItems.add(
             new ReservedItem(itemReq.storeUid(), itemReq.productUid(), itemReq.quantity()));
@@ -834,7 +904,7 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   }
 
   @SuppressWarnings("PMD.PreserveStackTrace")
-  private void validateItemPrices(List<CreateOrderItemRequest> items) {
+  private void validateItemPrices(List<OrderItemCommand> items) {
     if (items.size() <= SINGLE_ITEM_COUNT) {
       validateSingleItemPrice(items.get(0));
       return;
@@ -854,12 +924,12 @@ public class OrderProcessingService implements ManageOrdersUseCase {
   }
 
   private void validateGiftsHaveStoreProduct(
-      List<CreateOrderItemRequest> productItems, List<CreateOrderItemRequest> giftItems) {
+      List<OrderItemCommand> productItems, List<OrderItemCommand> giftItems) {
     Set<UUID> productStores = new java.util.HashSet<>();
-    for (CreateOrderItemRequest product : productItems) {
+    for (OrderItemCommand product : productItems) {
       productStores.add(product.storeUid());
     }
-    for (CreateOrderItemRequest gift : giftItems) {
+    for (OrderItemCommand gift : giftItems) {
       if (!productStores.contains(gift.storeUid())) {
         throw new IllegalArgumentException(
             "Gift item "
@@ -870,7 +940,7 @@ public class OrderProcessingService implements ManageOrdersUseCase {
     }
   }
 
-  private void validateSingleItemPrice(CreateOrderItemRequest item) {
+  private void validateSingleItemPrice(OrderItemCommand item) {
     if (item.resolvedItemType() == OrderItemType.GIFT) {
       if (item.unitPrice() == null || item.unitPrice().compareTo(BigDecimal.ZERO) != 0) {
         throw new IllegalArgumentException(

@@ -1,12 +1,12 @@
 package fr.miage.collectivit.salesservice.application.service;
 
+import fr.miage.collectivit.salesservice.domain.model.AppliedOffer;
+import fr.miage.collectivit.salesservice.domain.model.OfferEvaluation;
+import fr.miage.collectivit.salesservice.domain.model.OfferEvaluation.FreeProductGrant;
+import fr.miage.collectivit.salesservice.domain.model.OfferEvaluation.OfferItemInput;
 import fr.miage.collectivit.salesservice.domain.model.StoreOffer;
 import fr.miage.collectivit.salesservice.domain.port.out.LoyaltyRatePort;
 import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
-import fr.miage.collectivit.salesservice.dto.AppliedOfferDto;
-import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
-import fr.miage.collectivit.salesservice.dto.OfferEvaluationResult;
-import fr.miage.collectivit.salesservice.dto.OfferEvaluationResult.FreeProductGrant;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -16,10 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
 
 /** Evaluates and applies merchant promotional offers to Click & Collect carts/orders (SLE-61). */
-@Service
 @RequiredArgsConstructor
 @SuppressWarnings({"PMD.LawOfDemeter", "PMD.TooManyMethods"})
 public class OfferEvaluationService {
@@ -33,7 +31,7 @@ public class OfferEvaluationService {
   private final StoreGatewayPort storeGatewayPort;
   private final LoyaltyRatePort loyaltyRatePort;
 
-  public OfferEvaluationResult evaluate(List<CreateOrderItemRequest> items, String customerId) {
+  public OfferEvaluation evaluate(List<OfferItemInput> items, String customerId) {
     if (items == null || items.isEmpty()) {
       return emptyResult();
     }
@@ -62,7 +60,7 @@ public class OfferEvaluationService {
             .max(BigDecimal.ZERO)
             .setScale(2, RoundingMode.HALF_UP);
 
-    return new OfferEvaluationResult(
+    return new OfferEvaluation(
         originalTotal,
         totalDiscount,
         finalTotal,
@@ -71,8 +69,8 @@ public class OfferEvaluationService {
         acc.getFreeProducts());
   }
 
-  private OfferEvaluationResult emptyResult() {
-    return new OfferEvaluationResult(
+  private OfferEvaluation emptyResult() {
+    return new OfferEvaluation(
         BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, List.of(), List.of());
   }
 
@@ -145,9 +143,9 @@ public class OfferEvaluationService {
     return currentBest;
   }
 
-  private Map<UUID, StoreCartSummary> groupByStore(List<CreateOrderItemRequest> items) {
+  private Map<UUID, StoreCartSummary> groupByStore(List<OfferItemInput> items) {
     Map<UUID, StoreCartSummary> grouped = new LinkedHashMap<>();
-    for (CreateOrderItemRequest item : items) {
+    for (OfferItemInput item : items) {
       BigDecimal lineTotal = item.unitPrice().multiply(BigDecimal.valueOf(item.quantity()));
       grouped.compute(
           item.storeUid(), (uid, existing) -> mergeStoreCartSummary(existing, item, lineTotal));
@@ -156,7 +154,7 @@ public class OfferEvaluationService {
   }
 
   private StoreCartSummary mergeStoreCartSummary(
-      StoreCartSummary existing, CreateOrderItemRequest item, BigDecimal lineTotal) {
+      StoreCartSummary existing, OfferItemInput item, BigDecimal lineTotal) {
     if (existing == null) {
       Map<UUID, BigDecimal> productSubtotals = new LinkedHashMap<>();
       productSubtotals.put(item.productUid(), lineTotal);
@@ -230,13 +228,13 @@ public class OfferEvaluationService {
 
   private static final class EvaluationAccumulator {
     private BigDecimal totalDiscount = BigDecimal.ZERO;
-    private final List<AppliedOfferDto> appliedOffers = new ArrayList<>();
+    private final List<AppliedOffer> appliedOffers = new ArrayList<>();
     private final List<FreeProductGrant> freeProducts = new ArrayList<>();
 
     void addMonetaryDiscount(UUID storeUid, StoreOffer offer, BigDecimal amount) {
       totalDiscount = totalDiscount.add(amount);
       appliedOffers.add(
-          new AppliedOfferDto(
+          new AppliedOffer(
               offer.uid(),
               storeUid,
               offer.title(),
@@ -250,14 +248,16 @@ public class OfferEvaluationService {
 
     void addFreeProduct(UUID storeUid, String storeName, StoreOffer offer, String productName) {
       appliedOffers.add(
-          new AppliedOfferDto(
+          new AppliedOffer(
               offer.uid(),
               storeUid,
               offer.title(),
               TYPE_FREE_PRODUCT,
               BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
               offer.freeProductUid(),
-              productName));
+              productName,
+              null,
+              null));
       freeProducts.add(
           new FreeProductGrant(storeUid, storeName, offer.freeProductUid(), productName, 1));
     }
@@ -266,7 +266,7 @@ public class OfferEvaluationService {
       return totalDiscount;
     }
 
-    List<AppliedOfferDto> getAppliedOffers() {
+    List<AppliedOffer> getAppliedOffers() {
       return appliedOffers;
     }
 

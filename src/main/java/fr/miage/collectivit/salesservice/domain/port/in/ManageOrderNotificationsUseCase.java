@@ -1,5 +1,6 @@
 package fr.miage.collectivit.salesservice.domain.port.in;
 
+import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderPickupNotification;
 import java.time.Instant;
 import java.util.List;
@@ -10,7 +11,16 @@ public interface ManageOrderNotificationsUseCase {
 
   void recordCustomerNotification(RecordNotificationCommand command);
 
+  void recordCustomerNotification(
+      Order order,
+      UUID storeUid,
+      String storeName,
+      Instant pickupDeadline,
+      boolean isDeadlineUpdate);
+
   List<OrderPickupNotification> findCustomerNotifications(String customerId);
+
+  OrderPickupNotification markNotificationRead(String customerId, UUID notificationUid);
 
   int markAllNotificationsRead(String customerId);
 

@@ -6,23 +6,18 @@ import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderPickupNotification;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrderNotificationsUseCase;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderPickupNotificationPersistencePort;
-import fr.miage.collectivit.salesservice.dto.OrderPickupNotificationResponse;
+import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Dedicated service managing customer in-app Click & Collect pickup notifications (SRP — SLE-52 /
  * SLE-280).
  */
-@Service
-@RequiredArgsConstructor
 @SuppressWarnings("PMD.LawOfDemeter")
 public class OrderPickupNotificationService implements ManageOrderNotificationsUseCase {
 
@@ -34,29 +29,50 @@ public class OrderPickupNotificationService implements ManageOrderNotificationsU
           .withZone(ZoneId.of("Europe/Paris"));
 
   private final OrderPickupNotificationPersistencePort notificationPort;
+  private final TransactionPort transactionPort;
+
+  public OrderPickupNotificationService(OrderPickupNotificationPersistencePort notificationPort) {
+    this(notificationPort, null);
+  }
+
+  public OrderPickupNotificationService(
+      OrderPickupNotificationPersistencePort notificationPort, TransactionPort transactionPort) {
+    this.notificationPort = notificationPort;
+    this.transactionPort = transactionPort;
+  }
 
   @Override
-  @Transactional
   public void recordCustomerNotification(RecordNotificationCommand command) {
     if (command == null || command.customerId() == null || command.customerId().isBlank()) {
       return;
     }
-    notificationPort.save(
-        OrderPickupNotification.builder()
-            .uid(UUID.randomUUID())
-            .customerId(command.customerId().trim())
-            .orderReference(command.orderReference())
-            .storeUid(command.storeUid())
-            .storeName(command.storeName())
-            .notificationType(command.notificationType())
-            .title(command.title())
-            .message(command.message())
-            .pickupDeadline(command.pickupDeadline())
-            .createdAt(Instant.now())
-            .build());
+    Runnable saveAction =
+        () ->
+            notificationPort.save(
+                OrderPickupNotification.builder()
+                    .uid(UUID.randomUUID())
+                    .customerId(command.customerId().trim())
+                    .orderReference(command.orderReference())
+                    .storeUid(command.storeUid())
+                    .storeName(command.storeName())
+                    .notificationType(command.notificationType())
+                    .title(command.title())
+                    .message(command.message())
+                    .pickupDeadline(command.pickupDeadline())
+                    .createdAt(Instant.now())
+                    .build());
+    if (transactionPort != null) {
+      transactionPort.executeInTransaction(
+          () -> {
+            saveAction.run();
+            return null;
+          });
+    } else {
+      saveAction.run();
+    }
   }
 
-  @Transactional
+  @Override
   public void recordCustomerNotification(
       Order order,
       UUID storeUid,
@@ -88,25 +104,30 @@ public class OrderPickupNotificationService implements ManageOrderNotificationsU
   }
 
   @Override
-  @Transactional(readOnly = true)
   public List<OrderPickupNotification> findCustomerNotifications(String customerId) {
     if (customerId == null || customerId.isBlank()) {
       return List.of();
     }
-    return notificationPort.findTop30ByCustomerIdOrderByCreatedAtDesc(customerId.trim());
+    String trimmed = customerId.trim();
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(
+            () -> notificationPort.findTop30ByCustomerIdOrderByCreatedAtDesc(trimmed))
+        : notificationPort.findTop30ByCustomerIdOrderByCreatedAtDesc(trimmed);
   }
 
-  @Transactional(readOnly = true)
-  public List<OrderPickupNotificationResponse> getCustomerNotifications(String customerId) {
-    return findCustomerNotifications(customerId).stream().map(this::mapNotification).toList();
-  }
-
-  @Transactional
-  public OrderPickupNotificationResponse markNotificationRead(
-      String customerId, UUID notificationUid) {
+  @Override
+  public OrderPickupNotification markNotificationRead(String customerId, UUID notificationUid) {
     if (customerId == null || customerId.isBlank()) {
       throw new ForbiddenException("Authentification requise.");
     }
+    if (transactionPort != null) {
+      return transactionPort.executeInTransaction(
+          () -> doMarkNotificationRead(customerId, notificationUid));
+    }
+    return doMarkNotificationRead(customerId, notificationUid);
+  }
+
+  private OrderPickupNotification doMarkNotificationRead(String customerId, UUID notificationUid) {
     OrderPickupNotification notif =
         notificationPort
             .findByUid(notificationUid)
@@ -120,16 +141,19 @@ public class OrderPickupNotificationService implements ManageOrderNotificationsU
       notif.setReadAt(Instant.now());
       notif = notificationPort.save(notif);
     }
-    return mapNotification(notif);
+    return notif;
   }
 
   @Override
-  @Transactional
   public int markAllNotificationsRead(String customerId) {
     if (customerId == null || customerId.isBlank()) {
       return 0;
     }
-    return notificationPort.markAllAsReadByCustomerId(customerId.trim(), Instant.now());
+    String trimmed = customerId.trim();
+    return transactionPort != null
+        ? transactionPort.executeInTransaction(
+            () -> notificationPort.markAllAsReadByCustomerId(trimmed, Instant.now()))
+        : notificationPort.markAllAsReadByCustomerId(trimmed, Instant.now());
   }
 
   private static String buildNotificationTitle(String storeName, boolean isDeadlineUpdate) {
@@ -156,20 +180,5 @@ public class OrderPickupNotificationService implements ManageOrderNotificationsU
         + ". À retirer avant le "
         + formattedDeadline
         + ".";
-  }
-
-  private OrderPickupNotificationResponse mapNotification(OrderPickupNotification notif) {
-    return new OrderPickupNotificationResponse(
-        notif.getUid(),
-        notif.getOrderReference(),
-        notif.getStoreUid(),
-        notif.getStoreName(),
-        notif.getNotificationType(),
-        notif.getTitle(),
-        notif.getMessage(),
-        notif.getPickupDeadline(),
-        notif.getReadAt() != null,
-        notif.getReadAt(),
-        notif.getCreatedAt());
   }
 }

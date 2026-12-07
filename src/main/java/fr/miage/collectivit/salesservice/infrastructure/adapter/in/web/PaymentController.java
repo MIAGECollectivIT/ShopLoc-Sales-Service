@@ -1,15 +1,18 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
-import fr.miage.collectivit.salesservice.application.service.PaymentService;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.model.DomainPage;
 import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
-import fr.miage.collectivit.salesservice.dto.PageResponse;
-import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationRequest;
-import fr.miage.collectivit.salesservice.dto.PaymentAuthorizationResponse;
-import fr.miage.collectivit.salesservice.dto.UserPaymentTransactionResponse;
-import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
-import fr.miage.collectivit.salesservice.security.RequiresRole;
-import fr.miage.collectivit.salesservice.security.UserRole;
+import fr.miage.collectivit.salesservice.domain.model.PaymentTransaction;
+import fr.miage.collectivit.salesservice.domain.port.in.ProcessPaymentUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ProcessPaymentUseCase.AuthorizePaymentCommand;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.PageResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.PaymentAuthorizationRequest;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.PaymentAuthorizationResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.UserPaymentTransactionResponse;
+import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
+import fr.miage.collectivit.salesservice.infrastructure.security.RequiresRole;
+import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -44,7 +47,7 @@ public class PaymentController {
   private static final String CODE_401 = "401";
   private static final String MSG_UNAUTHORIZED = "Unauthorized - Bearer token required";
 
-  private final PaymentService paymentService;
+  private final ProcessPaymentUseCase paymentService;
 
   @PostMapping("/authorize")
   @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
@@ -62,7 +65,15 @@ public class PaymentController {
   public ResponseEntity<PaymentAuthorizationResponse> authorizePayment(
       @Valid @RequestBody PaymentAuthorizationRequest requestDto, HttpServletRequest request) {
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
-    return ResponseEntity.ok(paymentService.authorizePayment(requestDto, userId));
+    PaymentTransaction authorized =
+        paymentService.authorizePayment(
+            new AuthorizePaymentCommand(
+                requestDto.amount(),
+                requestDto.currency(),
+                requestDto.reference(),
+                requestDto.paymentToken()),
+            userId);
+    return ResponseEntity.ok(PaymentAuthorizationResponse.fromDomain(authorized));
   }
 
   @GetMapping("/{reference}")
@@ -83,7 +94,8 @@ public class PaymentController {
       @PathVariable String reference, HttpServletRequest request) {
     String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
-    PaymentAuthorizationResponse response = paymentService.getByReference(reference);
+    PaymentAuthorizationResponse response =
+        PaymentAuthorizationResponse.fromDomain(paymentService.findPaymentByReference(reference));
     verifyPaymentAccess(reference, role, userId);
     return ResponseEntity.ok(response);
   }
@@ -109,7 +121,10 @@ public class PaymentController {
       @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
       HttpServletRequest request) {
     String targetUserId = verifyUserTransactionsAccess(userId, request);
-    return ResponseEntity.ok(paymentService.getUserTransactions(targetUserId, from, to));
+    return ResponseEntity.ok(
+        paymentService.findUserApprovedPayments(targetUserId, from, to).stream()
+            .map(UserPaymentTransactionResponse::fromDomain)
+            .toList());
   }
 
   @GetMapping("/users/{userId}/transactions/page")
@@ -136,12 +151,22 @@ public class PaymentController {
       Pageable pageable,
       HttpServletRequest request) {
     String targetUserId = verifyUserTransactionsAccess(userId, request);
-    return ResponseEntity.ok(
-        paymentService.getUserTransactions(
+    DomainPage<PaymentTransaction> page =
+        paymentService.findUserApprovedPayments(
             targetUserId,
             from,
             to,
-            new DomainPageRequest(pageable.getPageNumber(), pageable.getPageSize())));
+            new DomainPageRequest(pageable.getPageNumber(), pageable.getPageSize()));
+    List<UserPaymentTransactionResponse> content =
+        page.content().stream().map(UserPaymentTransactionResponse::fromDomain).toList();
+    return ResponseEntity.ok(
+        PageResponse.from(
+            new DomainPage<>(
+                content,
+                page.pageNumber(),
+                page.pageSize(),
+                page.totalElements(),
+                page.totalPages())));
   }
 
   private String verifyUserTransactionsAccess(UUID userId, HttpServletRequest request) {

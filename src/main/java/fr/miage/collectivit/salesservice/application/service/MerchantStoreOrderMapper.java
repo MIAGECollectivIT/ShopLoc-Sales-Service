@@ -6,8 +6,8 @@ import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
 import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
 import fr.miage.collectivit.salesservice.domain.model.OrderStorePickup;
 import fr.miage.collectivit.salesservice.domain.model.StorePickupStatus;
-import fr.miage.collectivit.salesservice.dto.MerchantStoreOrderResponse;
-import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageMerchantPickupUseCase.MerchantStoreOrder;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageMerchantPickupUseCase.StoreOrderItem;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -57,19 +57,19 @@ public final class MerchantStoreOrderMapper {
     return null;
   }
 
-  public static MerchantStoreOrderResponse toMerchantResponse(
+  public static MerchantStoreOrder toMerchantResponse(
       Order order, UUID storeUid, OrderStorePickup pickup) {
     List<OrderItem> storeItems = extractStoreItems(order, storeUid);
     if (storeItems.isEmpty()) {
       return null;
     }
 
-    List<OrderItemResponse> itemDtos = new ArrayList<>(storeItems.size());
+    List<StoreOrderItem> itemDtos = new ArrayList<>(storeItems.size());
     BigDecimal subtotal = BigDecimal.ZERO;
     int itemCount = 0;
 
     for (OrderItem item : storeItems) {
-      OrderItemResponse dto = mapOrderItem(item);
+      StoreOrderItem dto = mapOrderItem(item);
       subtotal = subtotal.add(dto.totalPrice());
       itemCount += dto.quantity();
       itemDtos.add(dto);
@@ -79,7 +79,7 @@ public final class MerchantStoreOrderMapper {
     String effectivePickupStatus = resolveEffectivePickupStatus(order, pickup);
     Instant pickedUpAt = resolvePickedUpAt(order, pickup);
 
-    return new MerchantStoreOrderResponse(
+    return new MerchantStoreOrder(
         order.getUid(),
         order.getOrderReference(),
         storeUid,
@@ -96,13 +96,13 @@ public final class MerchantStoreOrderMapper {
         pickedUpAt);
   }
 
-  private static OrderItemResponse mapOrderItem(OrderItem item) {
+  private static StoreOrderItem mapOrderItem(OrderItem item) {
     BigDecimal lineTotal = Objects.requireNonNullElse(item.getTotalPrice(), BigDecimal.ZERO);
     int qty = Objects.requireNonNullElse(item.getQuantity(), 0);
     OrderItemType type = Objects.requireNonNullElse(item.getItemType(), OrderItemType.PRODUCT);
     int pointsCost = Objects.requireNonNullElse(item.getPointsCost(), 0);
 
-    return new OrderItemResponse(
+    return new StoreOrderItem(
         item.getUid(),
         item.getStoreUid(),
         item.getStoreName(),
@@ -130,7 +130,7 @@ public final class MerchantStoreOrderMapper {
     return order.getStatus() == OrderStatus.COMPLETED ? order.getUpdatedAt() : null;
   }
 
-  public static List<MerchantStoreOrderResponse> toSortedMerchantResponses(
+  public static List<MerchantStoreOrder> toSortedMerchantResponses(
       List<Order> orders,
       UUID storeUid,
       Map<Long, OrderStorePickup> pickupByOrderId,
@@ -140,9 +140,9 @@ public final class MerchantStoreOrderMapper {
             ? statusFilter.trim().toUpperCase(Locale.ROOT)
             : null;
 
-    List<MerchantStoreOrderResponse> responses = new ArrayList<>();
+    List<MerchantStoreOrder> responses = new ArrayList<>();
     for (Order order : orders) {
-      MerchantStoreOrderResponse dto =
+      MerchantStoreOrder dto =
           toMerchantResponse(order, storeUid, pickupByOrderId.get(order.getId()));
       if (dto != null
           && (normalizedFilter == null || normalizedFilter.equals(dto.pickupStatus()))) {
@@ -153,17 +153,16 @@ public final class MerchantStoreOrderMapper {
     return responses;
   }
 
-  private static Comparator<MerchantStoreOrderResponse> resolveComparator(String normalizedFilter) {
+  private static Comparator<MerchantStoreOrder> resolveComparator(String normalizedFilter) {
     if (StorePickupStatus.PENDING_PREPARATION.name().equals(normalizedFilter)) {
       return Comparator.comparing(
-          MerchantStoreOrderResponse::createdAt, Comparator.nullsLast(Comparator.naturalOrder()));
+          MerchantStoreOrder::createdAt, Comparator.nullsLast(Comparator.naturalOrder()));
     }
     if (StorePickupStatus.READY_FOR_PICKUP.name().equals(normalizedFilter)) {
       return Comparator.comparing(
-          MerchantStoreOrderResponse::pickupDeadline,
-          Comparator.nullsLast(Comparator.naturalOrder()));
+          MerchantStoreOrder::pickupDeadline, Comparator.nullsLast(Comparator.naturalOrder()));
     }
     return Comparator.comparing(
-        MerchantStoreOrderResponse::createdAt, Comparator.nullsLast(Comparator.reverseOrder()));
+        MerchantStoreOrder::createdAt, Comparator.nullsLast(Comparator.reverseOrder()));
   }
 }

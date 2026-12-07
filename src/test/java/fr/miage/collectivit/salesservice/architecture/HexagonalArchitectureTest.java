@@ -24,14 +24,12 @@ class HexagonalArchitectureTest {
 
   private static final List<String> FORBIDDEN_APPLICATION_IMPORTS =
       List.of(
+          "import org.springframework.",
           "import jakarta.persistence.",
           "import com.fasterxml.jackson.",
-          "import org.springframework.data.",
           "import fr.miage.collectivit.salesservice.infrastructure.",
           "import fr.miage.collectivit.salesservice.repository.",
-          "import fr.miage.collectivit.salesservice.client.",
-          "import fr.miage.collectivit.salesservice.model.",
-          "import fr.miage.collectivit.salesservice.event.");
+          "import fr.miage.collectivit.salesservice.model.");
 
   @Test
   @DisplayName("Domain layer must remain pure Java without Spring, JPA, or infrastructure")

@@ -5,11 +5,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import fr.miage.collectivit.salesservice.application.service.OfferEvaluationService;
+import fr.miage.collectivit.salesservice.domain.model.OfferEvaluation;
+import fr.miage.collectivit.salesservice.domain.model.OfferEvaluation.OfferItemInput;
 import fr.miage.collectivit.salesservice.domain.model.StoreOffer;
 import fr.miage.collectivit.salesservice.domain.port.out.LoyaltyRatePort;
 import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
-import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
-import fr.miage.collectivit.salesservice.dto.OfferEvaluationResult;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -34,9 +34,8 @@ class OfferEvaluationServiceTest {
     UUID storeUid = UUID.randomUUID();
     UUID productUid = UUID.randomUUID();
 
-    CreateOrderItemRequest item =
-        new CreateOrderItemRequest(
-            storeUid, "Boulangerie", productUid, "Pain", new BigDecimal("10.00"), 3);
+    OfferItemInput item =
+        new OfferItemInput(storeUid, "Boulangerie", productUid, new BigDecimal("10.00"), 3);
 
     StoreOffer smallFixed =
         new StoreOffer(
@@ -80,7 +79,7 @@ class OfferEvaluationServiceTest {
 
     when(storeClient.getActiveOffers(storeUid)).thenReturn(List.of(smallFixed, betterPercent));
 
-    OfferEvaluationResult result = offerEvaluationService.evaluate(List.of(item), "user-1");
+    OfferEvaluation result = offerEvaluationService.evaluate(List.of(item), "user-1");
 
     assertThat(result.originalTotal()).isEqualByComparingTo("30.00");
     assertThat(result.totalDiscount()).isEqualByComparingTo("6.00");
@@ -96,9 +95,8 @@ class OfferEvaluationServiceTest {
     UUID storeUid = UUID.randomUUID();
     UUID productUid = UUID.randomUUID();
 
-    CreateOrderItemRequest item =
-        new CreateOrderItemRequest(
-            storeUid, "Épicerie", productUid, "Huile", new BigDecimal("20.00"), 1);
+    OfferItemInput item =
+        new OfferItemInput(storeUid, "Épicerie", productUid, new BigDecimal("20.00"), 1);
 
     StoreOffer vfpOffer =
         new StoreOffer(
@@ -124,13 +122,12 @@ class OfferEvaluationServiceTest {
     when(loyaltyRateClient.isUserVfp("user-non-vfp")).thenReturn(false);
     when(loyaltyRateClient.isUserVfp("user-vfp")).thenReturn(true);
 
-    OfferEvaluationResult nonVfpResult =
-        offerEvaluationService.evaluate(List.of(item), "user-non-vfp");
+    OfferEvaluation nonVfpResult = offerEvaluationService.evaluate(List.of(item), "user-non-vfp");
     assertThat(nonVfpResult.totalDiscount()).isEqualByComparingTo("0.00");
     assertThat(nonVfpResult.appliedOffers()).isEmpty();
     assertThat(nonVfpResult.customerIsVfp()).isFalse();
 
-    OfferEvaluationResult vfpResult = offerEvaluationService.evaluate(List.of(item), "user-vfp");
+    OfferEvaluation vfpResult = offerEvaluationService.evaluate(List.of(item), "user-vfp");
     assertThat(vfpResult.totalDiscount()).isEqualByComparingTo("5.00");
     assertThat(vfpResult.finalTotal()).isEqualByComparingTo("15.00");
     assertThat(vfpResult.customerIsVfp()).isTrue();
@@ -144,9 +141,8 @@ class OfferEvaluationServiceTest {
     UUID productUid = UUID.randomUUID();
     UUID freeProductUid = UUID.randomUUID();
 
-    CreateOrderItemRequest item =
-        new CreateOrderItemRequest(
-            storeUid, "Pâtisserie", productUid, "Tartelette", new BigDecimal("4.00"), 3);
+    OfferItemInput item =
+        new OfferItemInput(storeUid, "Pâtisserie", productUid, new BigDecimal("4.00"), 3);
 
     StoreOffer freeOfferInStock =
         new StoreOffer(
@@ -191,7 +187,7 @@ class OfferEvaluationServiceTest {
     when(storeClient.getActiveOffers(storeUid))
         .thenReturn(List.of(freeOfferInStock, freeOfferOutOfStock));
 
-    OfferEvaluationResult result = offerEvaluationService.evaluate(List.of(item), "user-1");
+    OfferEvaluation result = offerEvaluationService.evaluate(List.of(item), "user-1");
 
     assertThat(result.appliedOffers()).hasSize(1);
     assertThat(result.appliedOffers().get(0).freeProductName()).isEqualTo("Brioche");
@@ -207,12 +203,10 @@ class OfferEvaluationServiceTest {
     UUID steakUid = UUID.randomUUID();
     UUID entrecoteUid = UUID.randomUUID();
 
-    CreateOrderItemRequest steak =
-        new CreateOrderItemRequest(
-            storeUid, "Boucherie", steakUid, "Steak haché", new BigDecimal("10.00"), 2);
-    CreateOrderItemRequest entrecote =
-        new CreateOrderItemRequest(
-            storeUid, "Boucherie", entrecoteUid, "Entrecôte", new BigDecimal("20.00"), 1);
+    OfferItemInput steak =
+        new OfferItemInput(storeUid, "Boucherie", steakUid, new BigDecimal("10.00"), 2);
+    OfferItemInput entrecote =
+        new OfferItemInput(storeUid, "Boucherie", entrecoteUid, new BigDecimal("20.00"), 1);
 
     StoreOffer steakOffer =
         new StoreOffer(
@@ -236,8 +230,7 @@ class OfferEvaluationServiceTest {
 
     when(storeClient.getActiveOffers(storeUid)).thenReturn(List.of(steakOffer));
 
-    OfferEvaluationResult result =
-        offerEvaluationService.evaluate(List.of(steak, entrecote), "user-1");
+    OfferEvaluation result = offerEvaluationService.evaluate(List.of(steak, entrecote), "user-1");
 
     assertThat(result.originalTotal()).isEqualByComparingTo("40.00");
     assertThat(result.totalDiscount()).isEqualByComparingTo("5.00");

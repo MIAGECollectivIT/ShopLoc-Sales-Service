@@ -1,6 +1,6 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.event;
 
-import fr.miage.collectivit.salesservice.dto.event.OrderPaidKafkaEvent;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.event.OrderPaidKafkaEvent;
 
 /**
  * Domain event dispatched after an order payment has successfully been committed to the database.

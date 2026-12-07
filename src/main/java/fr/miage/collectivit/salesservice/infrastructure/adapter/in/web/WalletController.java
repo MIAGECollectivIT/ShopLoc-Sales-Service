@@ -1,16 +1,20 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
-import fr.miage.collectivit.salesservice.application.service.WalletService;
 import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.model.DomainPage;
 import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
-import fr.miage.collectivit.salesservice.dto.PageResponse;
-import fr.miage.collectivit.salesservice.dto.WalletDebitRequest;
-import fr.miage.collectivit.salesservice.dto.WalletReloadRequest;
-import fr.miage.collectivit.salesservice.dto.WalletResponse;
-import fr.miage.collectivit.salesservice.dto.WalletTransactionResponse;
-import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
-import fr.miage.collectivit.salesservice.security.RequiresRole;
-import fr.miage.collectivit.salesservice.security.UserRole;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransaction;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageWalletUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageWalletUseCase.DebitWalletCommand;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageWalletUseCase.ReloadWalletCommand;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.PageResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.WalletDebitRequest;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.WalletReloadRequest;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.WalletResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.WalletTransactionResponse;
+import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
+import fr.miage.collectivit.salesservice.infrastructure.security.RequiresRole;
+import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -37,13 +41,13 @@ import org.springframework.web.bind.annotation.RestController;
     description =
         "Digital citizen wallet, real-time balance, online bank reloads, and transaction history (SLE-15, SLE-17, SLE-18)")
 @RequiredArgsConstructor
-@SuppressWarnings({"PMD.AvoidDuplicateLiterals"})
+@SuppressWarnings({"PMD.AvoidDuplicateLiterals", "PMD.ExcessiveImports"})
 public class WalletController {
 
   private static final String CODE_401 = "401";
   private static final String MSG_UNAUTHORIZED = "Unauthorized - Bearer token required";
 
-  private final WalletService walletService;
+  private final ManageWalletUseCase walletService;
 
   @GetMapping({"", "/users/{userId}"})
   @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
@@ -60,7 +64,8 @@ public class WalletController {
       @PathVariable(value = "userId", required = false) UUID requestedUserId,
       HttpServletRequest request) {
     String authenticatedUserId = resolveUserId(requestedUserId, request);
-    return ResponseEntity.ok(walletService.getWallet(authenticatedUserId));
+    return ResponseEntity.ok(
+        WalletResponse.fromSnapshot(walletService.getWallet(authenticatedUserId)));
   }
 
   @PostMapping({"/reload", "/users/{userId}/reload"})
@@ -89,7 +94,11 @@ public class WalletController {
             ? idempotencyHeader.trim()
             : reloadRequest.idempotencyKey();
     return ResponseEntity.ok(
-        walletService.reload(authenticatedUserId, reloadRequest, idempotencyKey));
+        WalletResponse.fromSnapshot(
+            walletService.reload(
+                authenticatedUserId,
+                new ReloadWalletCommand(
+                    reloadRequest.amount(), reloadRequest.paymentToken(), idempotencyKey))));
   }
 
   @GetMapping({"/transactions", "/users/{userId}/transactions"})
@@ -107,7 +116,10 @@ public class WalletController {
       @PathVariable(value = "userId", required = false) UUID requestedUserId,
       HttpServletRequest request) {
     String authenticatedUserId = resolveUserId(requestedUserId, request);
-    return ResponseEntity.ok(walletService.getTransactions(authenticatedUserId));
+    return ResponseEntity.ok(
+        walletService.findTransactionsByUser(authenticatedUserId).stream()
+            .map(WalletTransactionResponse::fromDomain)
+            .toList());
   }
 
   @GetMapping({"/transactions/page", "/users/{userId}/transactions/page"})
@@ -128,10 +140,20 @@ public class WalletController {
       Pageable pageable,
       HttpServletRequest request) {
     String authenticatedUserId = resolveUserId(requestedUserId, request);
-    return ResponseEntity.ok(
-        walletService.getTransactions(
+    DomainPage<WalletTransaction> page =
+        walletService.findTransactionsByUser(
             authenticatedUserId,
-            new DomainPageRequest(pageable.getPageNumber(), pageable.getPageSize())));
+            new DomainPageRequest(pageable.getPageNumber(), pageable.getPageSize()));
+    List<WalletTransactionResponse> content =
+        page.content().stream().map(WalletTransactionResponse::fromDomain).toList();
+    return ResponseEntity.ok(
+        PageResponse.from(
+            new DomainPage<>(
+                content,
+                page.pageNumber(),
+                page.pageSize(),
+                page.totalElements(),
+                page.totalPages())));
   }
 
   @PostMapping({"/debit", "/users/{userId}/debit"})
@@ -151,7 +173,16 @@ public class WalletController {
       @PathVariable(value = "userId", required = false) UUID requestedUserId,
       HttpServletRequest request) {
     String authenticatedUserId = resolveUserId(requestedUserId, request);
-    return ResponseEntity.ok(walletService.debit(authenticatedUserId, debitRequest));
+    return ResponseEntity.ok(
+        WalletResponse.fromSnapshot(
+            walletService.debit(
+                authenticatedUserId,
+                new DebitWalletCommand(
+                    debitRequest.amount(),
+                    debitRequest.storeUid(),
+                    debitRequest.storeName(),
+                    debitRequest.orderReference(),
+                    debitRequest.description()))));
   }
 
   private String resolveUserId(UUID requestedUserId, HttpServletRequest request) {

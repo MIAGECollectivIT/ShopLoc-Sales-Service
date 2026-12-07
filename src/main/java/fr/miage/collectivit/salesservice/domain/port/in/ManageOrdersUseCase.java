@@ -1,12 +1,43 @@
 package fr.miage.collectivit.salesservice.domain.port.in;
 
+import fr.miage.collectivit.salesservice.domain.model.AppliedOffer;
+import fr.miage.collectivit.salesservice.domain.model.DomainPage;
+import fr.miage.collectivit.salesservice.domain.model.DomainPageRequest;
+import fr.miage.collectivit.salesservice.domain.model.OfferEvaluation;
 import fr.miage.collectivit.salesservice.domain.model.Order;
+import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /** Inbound port (Use Case) for Click & Collect order lifecycle management. */
+@SuppressWarnings("PMD.TooManyMethods")
 public interface ManageOrdersUseCase {
+
+  OfferEvaluation previewOrder(CreateOrderCommand command, String customerId);
+
+  OrderDetails createOrder(CreateOrderCommand command, String customerId, String customerEmail);
+
+  OrderDetails createOrder(
+      CreateOrderCommand command,
+      String customerId,
+      String customerEmail,
+      String authenticatedClientCode);
+
+  List<OrderDetails> getOrders(String callerUserId, String callerRole);
+
+  DomainPage<OrderDetails> getOrders(
+      String callerUserId, String callerRole, DomainPageRequest pageRequest);
+
+  OrderDetails getOrderByReference(String identifier);
+
+  Optional<OrderDetails> findOrderDetails(String identifier);
+
+  OrderDetails updateOrderStatus(String identifier, String newStatus);
+
+  void verifyMerchantOwnsOrderStore(OrderDetails order, String rawBearerToken);
 
   boolean hasCustomerPurchasedInStore(String userId, UUID storeUid);
 
@@ -19,4 +50,73 @@ public interface ManageOrdersUseCase {
   void markReceiptSent(String orderReference);
 
   void expirePendingOrders();
+
+  record CreateOrderCommand(List<OrderItemCommand> items, String customerEmail) {}
+
+  record OrderItemCommand(
+      UUID storeUid,
+      String storeName,
+      UUID productUid,
+      String productName,
+      BigDecimal unitPrice,
+      Integer quantity,
+      OrderItemType itemType) {
+
+    public OrderItemCommand(
+        UUID storeUid,
+        String storeName,
+        UUID productUid,
+        String productName,
+        BigDecimal unitPrice,
+        Integer quantity) {
+      this(storeUid, storeName, productUid, productName, unitPrice, quantity, null);
+    }
+
+    public OrderItemType resolvedItemType() {
+      return itemType != null ? itemType : OrderItemType.PRODUCT;
+    }
+  }
+
+  @SuppressWarnings("PMD.ExcessiveParameterList")
+  record OrderDetails(
+      UUID uid,
+      String orderReference,
+      String customerId,
+      String customerEmail,
+      String clientCode,
+      BigDecimal totalAmount,
+      String currency,
+      String status,
+      Instant expiresAt,
+      Instant createdAt,
+      List<OrderStoreSummary> storeSummaries,
+      List<OrderItemDetails> items,
+      Instant receiptSentAt,
+      Instant updatedAt,
+      Integer totalPointsCost,
+      BigDecimal discountAmount,
+      List<AppliedOffer> appliedOffers) {}
+
+  record OrderStoreSummary(
+      UUID storeUid,
+      String storeName,
+      BigDecimal subtotal,
+      int itemCount,
+      List<OrderItemDetails> items,
+      String pickupStatus,
+      Instant pickupDeadline,
+      Instant validatedAt,
+      Instant pickedUpAt) {}
+
+  record OrderItemDetails(
+      UUID uid,
+      UUID storeUid,
+      String storeName,
+      UUID productUid,
+      String productName,
+      BigDecimal unitPrice,
+      Integer quantity,
+      BigDecimal totalPrice,
+      OrderItemType itemType,
+      Integer pointsCost) {}
 }
