@@ -241,5 +241,8 @@ class OfferEvaluationServiceTest {
     assertThat(result.originalTotal()).isEqualByComparingTo("40.00");
     assertThat(result.totalDiscount()).isEqualByComparingTo("5.00");
     assertThat(result.finalTotal()).isEqualByComparingTo("35.00");
+    assertThat(result.appliedOffers()).hasSize(1);
+    assertThat(result.appliedOffers().get(0).targetProductUid()).isEqualTo(steakUid);
+    assertThat(result.appliedOffers().get(0).targetProductName()).isEqualTo("Steak haché");
   }
 }
