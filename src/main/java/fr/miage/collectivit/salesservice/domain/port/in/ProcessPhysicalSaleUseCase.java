@@ -15,6 +15,8 @@ public interface ProcessPhysicalSaleUseCase {
 
   Optional<PhysicalSaleTransaction> findPhysicalSaleByReference(String reference);
 
+  void verifyMerchantOwnsStore(UUID storeUid, String callerRole, String rawBearerToken);
+
   record RecordPhysicalSaleCommand(
       UUID storeUid,
       String clientCode,

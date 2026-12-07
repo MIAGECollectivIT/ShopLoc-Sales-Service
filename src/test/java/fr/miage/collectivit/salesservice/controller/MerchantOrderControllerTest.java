@@ -2,6 +2,7 @@ package fr.miage.collectivit.salesservice.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -12,11 +13,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.domain.model.OrderPickupNotification;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageMerchantPickupUseCase;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageMerchantPickupUseCase.MerchantStoreOrder;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrderNotificationsUseCase;
-import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExceptionHandler;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.MerchantOrderController;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.OrderNotificationController;
@@ -27,7 +28,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,7 +48,6 @@ class MerchantOrderControllerTest {
 
   @Mock private ManageMerchantPickupUseCase merchantOrderPickupService;
   @Mock private ManageOrderNotificationsUseCase notificationService;
-  @Mock private StoreGatewayPort storeClient;
 
   private MockMvc mockMvc;
   private ObjectMapper objectMapper;
@@ -57,7 +56,7 @@ class MerchantOrderControllerTest {
   void setUp() {
     mockMvc =
         MockMvcBuilders.standaloneSetup(
-                new MerchantOrderController(merchantOrderPickupService, storeClient),
+                new MerchantOrderController(merchantOrderPickupService),
                 new OrderNotificationController(notificationService))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
@@ -87,7 +86,6 @@ class MerchantOrderControllerTest {
   @Test
   @DisplayName("GET /v1/sales/stores/{storeUid}/orders should return 200 OK for owning merchant")
   void shouldListStoreOrdersForOwningMerchant() throws Exception {
-    when(storeClient.getMerchantStoreUids("tok-merchant")).thenReturn(Set.of(STORE_UID));
     when(merchantOrderPickupService.getStoreOrders(STORE_UID, "PENDING_PREPARATION"))
         .thenReturn(List.of(sampleMerchantOrder("PENDING_PREPARATION", null)));
 
@@ -106,7 +104,9 @@ class MerchantOrderControllerTest {
   @DisplayName(
       "GET /v1/sales/stores/{storeUid}/orders should return 403 Forbidden when merchant does not own store")
   void shouldReturn403WhenMerchantDoesNotOwnStore() throws Exception {
-    when(storeClient.getMerchantStoreUids("tok-merchant")).thenReturn(Set.of(OTHER_STORE));
+    doThrow(new ForbiddenException("Accès refusé"))
+        .when(merchantOrderPickupService)
+        .verifyMerchantOwnsStore(STORE_UID, UserRole.MERCHANT.name(), "tok-merchant");
 
     mockMvc
         .perform(
@@ -121,7 +121,6 @@ class MerchantOrderControllerTest {
       "PATCH /v1/sales/stores/{storeUid}/orders/{reference}/ready should validate pickup deadline and return 200 OK")
   void shouldValidateOrderReadyWithPickupDeadline() throws Exception {
     Instant deadline = Instant.now().plus(3, ChronoUnit.HOURS);
-    when(storeClient.getMerchantStoreUids("tok-merchant")).thenReturn(Set.of(STORE_UID));
     when(merchantOrderPickupService.validateStoreOrderReady(
             eq(STORE_UID), eq("CMD-CC-20261207-1000"), any(Instant.class)))
         .thenReturn(sampleMerchantOrder("READY_FOR_PICKUP", deadline));

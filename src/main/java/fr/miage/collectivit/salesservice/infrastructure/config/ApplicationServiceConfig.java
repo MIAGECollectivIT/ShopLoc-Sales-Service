@@ -57,9 +57,10 @@ public class ApplicationServiceConfig {
       PhysicalSaleTransactionPersistencePort physicalSalePort,
       LoyaltyRatePort loyaltyRatePort,
       @Autowired(required = false) OrderEventPublisherPort eventPublisherPort,
-      TransactionPort transactionPort) {
+      TransactionPort transactionPort,
+      StoreGatewayPort storeGatewayPort) {
     return new PhysicalSaleService(
-        physicalSalePort, loyaltyRatePort, eventPublisherPort, transactionPort);
+        physicalSalePort, loyaltyRatePort, eventPublisherPort, transactionPort, storeGatewayPort);
   }
 
   @Bean
@@ -91,9 +92,15 @@ public class ApplicationServiceConfig {
       OrderStorePickupPersistencePort orderStorePickupPort,
       ManageOrderNotificationsUseCase notificationService,
       ApplicationEventPublisherPort eventPublisherPort,
-      TransactionPort transactionPort) {
+      TransactionPort transactionPort,
+      StoreGatewayPort storeGatewayPort) {
     return new MerchantOrderPickupService(
-        orderPort, orderStorePickupPort, notificationService, eventPublisherPort, transactionPort);
+        orderPort,
+        orderStorePickupPort,
+        notificationService,
+        eventPublisherPort,
+        transactionPort,
+        storeGatewayPort);
   }
 
   @Bean

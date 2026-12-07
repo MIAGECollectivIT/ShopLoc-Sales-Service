@@ -13,14 +13,12 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import fr.miage.collectivit.salesservice.domain.model.PhysicalSaleTransaction;
 import fr.miage.collectivit.salesservice.domain.port.in.ProcessPhysicalSaleUseCase;
 import fr.miage.collectivit.salesservice.domain.port.in.ProcessPhysicalSaleUseCase.RecordPhysicalSaleCommand;
-import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExceptionHandler;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.PhysicalSaleController;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.PhysicalSaleRequest;
 import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -37,7 +35,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class PhysicalSaleControllerTest {
 
   @Mock private ProcessPhysicalSaleUseCase physicalSaleService;
-  @Mock private StoreGatewayPort storeClient;
 
   private MockMvc mockMvc;
   private ObjectMapper objectMapper;
@@ -45,8 +42,7 @@ class PhysicalSaleControllerTest {
   @BeforeEach
   void setUp() {
     mockMvc =
-        MockMvcBuilders.standaloneSetup(
-                new PhysicalSaleController(physicalSaleService, storeClient))
+        MockMvcBuilders.standaloneSetup(new PhysicalSaleController(physicalSaleService))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
     objectMapper = new ObjectMapper();
@@ -79,7 +75,6 @@ class PhysicalSaleControllerTest {
             .createdAt(Instant.now())
             .build();
 
-    when(storeClient.getMerchantStoreUids(any())).thenReturn(Set.of(storeUid));
     when(physicalSaleService.recordPhysicalSale(
             any(RecordPhysicalSaleCommand.class), eq("merchant-1")))
         .thenReturn(tx);

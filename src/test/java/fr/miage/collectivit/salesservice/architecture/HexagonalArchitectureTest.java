@@ -31,6 +31,12 @@ class HexagonalArchitectureTest {
           "import fr.miage.collectivit.salesservice.repository.",
           "import fr.miage.collectivit.salesservice.model.");
 
+  private static final List<String> FORBIDDEN_WEB_ADAPTER_IMPORTS =
+      List.of(
+          "import fr.miage.collectivit.salesservice.application.service.",
+          "import fr.miage.collectivit.salesservice.domain.port.out.",
+          "import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.");
+
   @Test
   @DisplayName("Domain layer must remain pure Java without Spring, JPA, or infrastructure")
   void domainLayerShouldNotDependOnFrameworksOrInfrastructure() throws IOException {
@@ -45,6 +51,15 @@ class HexagonalArchitectureTest {
     assertNoForbiddenImports(
         Paths.get("src/main/java/fr/miage/collectivit/salesservice/application"),
         FORBIDDEN_APPLICATION_IMPORTS);
+  }
+
+  @Test
+  @DisplayName(
+      "Web inbound adapters must not depend on application services, outbound ports, or persistence adapters")
+  void webAdaptersShouldOnlyDependOnInboundPorts() throws IOException {
+    assertNoForbiddenImports(
+        Paths.get("src/main/java/fr/miage/collectivit/salesservice/infrastructure/adapter/in/web"),
+        FORBIDDEN_WEB_ADAPTER_IMPORTS);
   }
 
   private void assertNoForbiddenImports(Path root, List<String> forbiddenImports)

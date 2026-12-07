@@ -2,7 +2,6 @@ package fr.miage.collectivit.salesservice.domain.model;
 
 import fr.miage.collectivit.salesservice.domain.exception.InsufficientWalletBalanceException;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,10 +33,9 @@ public class Wallet {
     if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
       throw new IllegalArgumentException("Le montant du crédit doit être supérieur à zéro.");
     }
-    BigDecimal normalized = amount.setScale(2, RoundingMode.HALF_UP);
-    BigDecimal current =
-        this.balance != null ? this.balance : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-    this.balance = current.add(normalized).setScale(2, RoundingMode.HALF_UP);
+    String curr = this.currency != null ? this.currency : Money.DEFAULT_CURRENCY;
+    Money currentMoney = new Money(this.balance != null ? this.balance : BigDecimal.ZERO, curr);
+    this.balance = currentMoney.add(new Money(amount, curr)).amount();
     this.updatedAt = Instant.now();
     return this.balance;
   }
@@ -47,14 +45,16 @@ public class Wallet {
     if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
       throw new IllegalArgumentException("Le montant du débit doit être supérieur à zéro.");
     }
-    BigDecimal normalized = amount.setScale(2, RoundingMode.HALF_UP);
-    BigDecimal current =
-        this.balance != null ? this.balance : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-    if (current.compareTo(normalized) < 0) {
+    String curr = this.currency != null ? this.currency : Money.DEFAULT_CURRENCY;
+    Money currentMoney = new Money(this.balance != null ? this.balance : BigDecimal.ZERO, curr);
+    Money debitMoney = new Money(amount, curr);
+    if (debitMoney.isGreaterThan(currentMoney)) {
       throw new InsufficientWalletBalanceException(
-          "Solde insuffisant sur votre porte-monnaie (solde disponible : " + current + " €)");
+          "Solde insuffisant sur votre porte-monnaie (solde disponible : "
+              + currentMoney.amount()
+              + " €)");
     }
-    this.balance = current.subtract(normalized).setScale(2, RoundingMode.HALF_UP);
+    this.balance = currentMoney.subtract(debitMoney).amount();
     this.updatedAt = Instant.now();
     return this.balance;
   }

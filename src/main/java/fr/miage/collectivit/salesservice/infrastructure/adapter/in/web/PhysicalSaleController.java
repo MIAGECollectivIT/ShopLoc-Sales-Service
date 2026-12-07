@@ -1,9 +1,7 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
-import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.domain.port.in.ProcessPhysicalSaleUseCase;
 import fr.miage.collectivit.salesservice.domain.port.in.ProcessPhysicalSaleUseCase.RecordPhysicalSaleCommand;
-import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.PhysicalSaleRequest;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.PhysicalSaleResponse;
 import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
@@ -15,8 +13,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import java.util.Set;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -36,7 +32,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class PhysicalSaleController {
 
   private final ProcessPhysicalSaleUseCase physicalSaleService;
-  private final StoreGatewayPort storeClient;
 
   @PostMapping
   @RequiresRole({UserRole.MERCHANT, UserRole.ADMIN})
@@ -58,14 +53,8 @@ public class PhysicalSaleController {
   public ResponseEntity<PhysicalSaleResponse> recordPhysicalSale(
       @Valid @RequestBody PhysicalSaleRequest requestDto, HttpServletRequest request) {
     String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
-    if (UserRole.MERCHANT.name().equalsIgnoreCase(role)) {
-      String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
-      Set<UUID> merchantStoreUids = storeClient.getMerchantStoreUids(rawToken);
-      if (requestDto.storeUid() == null || !merchantStoreUids.contains(requestDto.storeUid())) {
-        throw new ForbiddenException(
-            "Access denied: merchants can only record sales for their own stores");
-      }
-    }
+    String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
+    physicalSaleService.verifyMerchantOwnsStore(requestDto.storeUid(), role, rawToken);
     String userId = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ID);
     PhysicalSaleResponse response =
         PhysicalSaleResponse.fromDomain(

@@ -16,6 +16,8 @@ public interface ManageMerchantPickupUseCase {
 
   MerchantStoreOrder markStoreOrderPickedUp(UUID storeUid, String orderIdentifier);
 
+  void verifyMerchantOwnsStore(UUID storeUid, String callerRole, String rawBearerToken);
+
   @SuppressWarnings("PMD.ExcessiveParameterList")
   record MerchantStoreOrder(
       UUID orderUid,

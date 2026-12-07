@@ -1,5 +1,6 @@
 package fr.miage.collectivit.salesservice.application.service;
 
+import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.domain.exception.PhysicalSaleNotFoundException;
 import fr.miage.collectivit.salesservice.domain.model.MerchantLoyaltyRate;
 import fr.miage.collectivit.salesservice.domain.model.PhysicalSaleTransaction;
@@ -9,6 +10,7 @@ import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort
 import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.PhysicalPaymentMessage;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.TransactionApprovedMessage;
 import fr.miage.collectivit.salesservice.domain.port.out.PhysicalSaleTransactionPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -17,6 +19,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 
@@ -30,17 +33,18 @@ public class PhysicalSaleService implements ProcessPhysicalSaleUseCase {
   private final LoyaltyRatePort loyaltyRatePort;
   private final OrderEventPublisherPort eventPublisherPort;
   private final TransactionPort transactionPort;
+  private final StoreGatewayPort storeGatewayPort;
 
   public PhysicalSaleService(
       PhysicalSaleTransactionPersistencePort physicalSalePort, LoyaltyRatePort loyaltyRatePort) {
-    this(physicalSalePort, loyaltyRatePort, null, null);
+    this(physicalSalePort, loyaltyRatePort, null, null, null);
   }
 
   public PhysicalSaleService(
       PhysicalSaleTransactionPersistencePort physicalSalePort,
       LoyaltyRatePort loyaltyRatePort,
       OrderEventPublisherPort eventPublisherPort) {
-    this(physicalSalePort, loyaltyRatePort, eventPublisherPort, null);
+    this(physicalSalePort, loyaltyRatePort, eventPublisherPort, null, null);
   }
 
   public PhysicalSaleService(
@@ -48,10 +52,35 @@ public class PhysicalSaleService implements ProcessPhysicalSaleUseCase {
       LoyaltyRatePort loyaltyRatePort,
       OrderEventPublisherPort eventPublisherPort,
       TransactionPort transactionPort) {
+    this(physicalSalePort, loyaltyRatePort, eventPublisherPort, transactionPort, null);
+  }
+
+  public PhysicalSaleService(
+      PhysicalSaleTransactionPersistencePort physicalSalePort,
+      LoyaltyRatePort loyaltyRatePort,
+      OrderEventPublisherPort eventPublisherPort,
+      TransactionPort transactionPort,
+      StoreGatewayPort storeGatewayPort) {
     this.physicalSalePort = physicalSalePort;
     this.loyaltyRatePort = loyaltyRatePort;
     this.eventPublisherPort = eventPublisherPort;
     this.transactionPort = transactionPort;
+    this.storeGatewayPort = storeGatewayPort;
+  }
+
+  @Override
+  public void verifyMerchantOwnsStore(UUID storeUid, String callerRole, String rawBearerToken) {
+    if (!"MERCHANT".equalsIgnoreCase(callerRole)) {
+      return;
+    }
+    if (storeGatewayPort == null) {
+      throw new ForbiddenException("Access denied: unable to verify merchant store ownership");
+    }
+    Set<UUID> merchantStoreUids = storeGatewayPort.getMerchantStoreUids(rawBearerToken);
+    if (storeUid == null || !merchantStoreUids.contains(storeUid)) {
+      throw new ForbiddenException(
+          "Access denied: merchants can only record sales for their own stores");
+    }
   }
 
   @Override

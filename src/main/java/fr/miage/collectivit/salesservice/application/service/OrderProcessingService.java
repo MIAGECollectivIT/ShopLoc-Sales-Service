@@ -715,8 +715,7 @@ public class OrderProcessingService implements ManageOrdersUseCase {
 
     for (Order order : expiredOrders) {
       releaseStockIfCancelledOrExpired(order, OrderStatus.EXPIRED);
-      order.setStatus(OrderStatus.EXPIRED);
-      order.setUpdatedAt(now);
+      order.transitionTo(OrderStatus.EXPIRED, now);
     }
     orderRepository.saveAll(expiredOrders);
     if (log.isInfoEnabled()) {

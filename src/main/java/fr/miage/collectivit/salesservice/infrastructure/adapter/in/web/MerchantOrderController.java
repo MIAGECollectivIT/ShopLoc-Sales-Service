@@ -1,8 +1,6 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
-import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageMerchantPickupUseCase;
-import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.MerchantStoreOrderResponse;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.ValidateStoreOrderPickupRequest;
 import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
@@ -13,7 +11,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -34,7 +31,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class MerchantOrderController {
 
   private final ManageMerchantPickupUseCase merchantOrderPickupService;
-  private final StoreGatewayPort storeGatewayPort;
 
   @GetMapping
   @RequiresRole({UserRole.MERCHANT, UserRole.ADMIN})
@@ -87,14 +83,7 @@ public class MerchantOrderController {
 
   private void verifyMerchantOwnsStore(UUID storeUid, HttpServletRequest request) {
     String role = (String) request.getAttribute(JwtAuthInterceptor.ATTR_USER_ROLE);
-    if (UserRole.ADMIN.name().equalsIgnoreCase(role)) {
-      return;
-    }
     String rawToken = (String) request.getAttribute(JwtAuthInterceptor.ATTR_RAW_TOKEN);
-    Set<UUID> ownedStores = storeGatewayPort.getMerchantStoreUids(rawToken);
-    if (!ownedStores.contains(storeUid)) {
-      throw new ForbiddenException(
-          "Accès refusé : vous ne pouvez gérer que les commandes de vos propres commerces.");
-    }
+    merchantOrderPickupService.verifyMerchantOwnsStore(storeUid, role, rawToken);
   }
 }

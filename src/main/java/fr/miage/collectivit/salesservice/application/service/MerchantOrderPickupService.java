@@ -1,5 +1,6 @@
 package fr.miage.collectivit.salesservice.application.service;
 
+import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
 import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
 import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderItem;
@@ -12,6 +13,7 @@ import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublish
 import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort.ReadyItem;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderStorePickupPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import java.time.Instant;
 import java.util.HashMap;
@@ -37,18 +39,21 @@ import lombok.extern.slf4j.Slf4j;
 })
 public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
 
+  private static final String ROLE_ADMIN = "ADMIN";
+
   private final OrderPersistencePort orderPort;
   private final OrderStorePickupPersistencePort orderStorePickupPort;
   private final ManageOrderNotificationsUseCase notificationService;
   private final ApplicationEventPublisherPort eventPublisherPort;
   private final TransactionPort transactionPort;
+  private final StoreGatewayPort storeGatewayPort;
 
   public MerchantOrderPickupService(
       OrderPersistencePort orderPort,
       OrderStorePickupPersistencePort orderStorePickupPort,
       ManageOrderNotificationsUseCase notificationService,
       ApplicationEventPublisherPort eventPublisherPort) {
-    this(orderPort, orderStorePickupPort, notificationService, eventPublisherPort, null);
+    this(orderPort, orderStorePickupPort, notificationService, eventPublisherPort, null, null);
   }
 
   public MerchantOrderPickupService(
@@ -57,11 +62,44 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
       ManageOrderNotificationsUseCase notificationService,
       ApplicationEventPublisherPort eventPublisherPort,
       TransactionPort transactionPort) {
+    this(
+        orderPort,
+        orderStorePickupPort,
+        notificationService,
+        eventPublisherPort,
+        transactionPort,
+        null);
+  }
+
+  public MerchantOrderPickupService(
+      OrderPersistencePort orderPort,
+      OrderStorePickupPersistencePort orderStorePickupPort,
+      ManageOrderNotificationsUseCase notificationService,
+      ApplicationEventPublisherPort eventPublisherPort,
+      TransactionPort transactionPort,
+      StoreGatewayPort storeGatewayPort) {
     this.orderPort = orderPort;
     this.orderStorePickupPort = orderStorePickupPort;
     this.notificationService = notificationService;
     this.eventPublisherPort = eventPublisherPort;
     this.transactionPort = transactionPort;
+    this.storeGatewayPort = storeGatewayPort;
+  }
+
+  @Override
+  public void verifyMerchantOwnsStore(UUID storeUid, String callerRole, String rawBearerToken) {
+    if (ROLE_ADMIN.equalsIgnoreCase(callerRole)) {
+      return;
+    }
+    if (storeGatewayPort == null) {
+      throw new ForbiddenException(
+          "Accès refusé : impossible de vérifier l'appartenance du commerce.");
+    }
+    Set<UUID> ownedStores = storeGatewayPort.getMerchantStoreUids(rawBearerToken);
+    if (!ownedStores.contains(storeUid)) {
+      throw new ForbiddenException(
+          "Accès refusé : vous ne pouvez gérer que les commandes de vos propres commerces.");
+    }
   }
 
   @Override
@@ -263,8 +301,7 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
             .collect(Collectors.toSet());
 
     if (pickedUpStores.containsAll(distinctOrderStores)) {
-      order.setStatus(OrderStatus.COMPLETED);
-      order.setUpdatedAt(now);
+      order.transitionTo(OrderStatus.COMPLETED, now);
       orderPort.save(order);
       if (log.isInfoEnabled()) {
         log.info(
