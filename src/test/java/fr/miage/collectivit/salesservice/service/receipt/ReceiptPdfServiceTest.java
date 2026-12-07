@@ -3,9 +3,10 @@ package fr.miage.collectivit.salesservice.service.receipt;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
-import fr.miage.collectivit.salesservice.dto.OrderResponse;
-import fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderItemResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderStoreSummaryResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptPdfService;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -122,14 +123,16 @@ class ReceiptPdfServiceTest {
     UUID store1 = UUID.fromString("11111111-1111-1111-1111-111111111111");
     UUID store2 = UUID.fromString("22222222-2222-2222-2222-222222222222");
     var loyaltyRateClient =
-        org.mockito.Mockito.mock(fr.miage.collectivit.salesservice.client.LoyaltyRateClient.class);
+        org.mockito.Mockito.mock(
+            fr.miage.collectivit.salesservice.domain.port.out.LoyaltyRatePort.class);
     org.mockito.Mockito.when(loyaltyRateClient.getStoreLoyaltyRate(store1))
         .thenReturn(
-            new fr.miage.collectivit.salesservice.dto.MerchantLoyaltyRateDto(
+            new fr.miage.collectivit.salesservice.domain.model.MerchantLoyaltyRate(
                 store1, new BigDecimal("2.00"), new BigDecimal("1.0"), true));
     org.mockito.Mockito.when(loyaltyRateClient.getStoreLoyaltyRate(store2))
         .thenReturn(
-            fr.miage.collectivit.salesservice.dto.MerchantLoyaltyRateDto.defaultForStore(store2));
+            fr.miage.collectivit.salesservice.domain.model.MerchantLoyaltyRate.defaultForStore(
+                store2));
 
     ReceiptPdfService customPdfService = new ReceiptPdfService(loyaltyRateClient);
     OrderStoreSummaryResponse s1 =

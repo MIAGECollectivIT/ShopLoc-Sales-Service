@@ -1,4 +1,4 @@
-package fr.miage.collectivit.salesservice.event;
+package fr.miage.collectivit.salesservice.infrastructure.adapter.out.event;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;

@@ -1,4 +1,4 @@
-package fr.miage.collectivit.salesservice.event;
+package fr.miage.collectivit.salesservice.infrastructure.adapter.out.event;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
@@ -8,8 +8,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import fr.miage.collectivit.salesservice.dto.event.OrderPaidKafkaEvent;
-import fr.miage.collectivit.salesservice.dto.event.StoreOrderBreakdown;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.event.OrderPaidKafkaEvent;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.event.StoreOrderBreakdown;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;

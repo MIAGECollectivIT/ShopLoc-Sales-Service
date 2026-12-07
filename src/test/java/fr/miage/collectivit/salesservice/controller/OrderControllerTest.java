@@ -13,21 +13,28 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
-import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
-import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
-import fr.miage.collectivit.salesservice.dto.OrderResponse;
-import fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse;
-import fr.miage.collectivit.salesservice.dto.UpdateOrderStatusRequest;
-import fr.miage.collectivit.salesservice.exception.ForbiddenException;
-import fr.miage.collectivit.salesservice.exception.GlobalExceptionHandler;
-import fr.miage.collectivit.salesservice.exception.OrderNotFoundException;
-import fr.miage.collectivit.salesservice.model.OrderStatus;
-import fr.miage.collectivit.salesservice.security.JwtAuthInterceptor;
-import fr.miage.collectivit.salesservice.security.UserRole;
-import fr.miage.collectivit.salesservice.service.OrderProcessingService;
-import fr.miage.collectivit.salesservice.service.receipt.ReceiptEmailService;
-import fr.miage.collectivit.salesservice.service.receipt.ReceiptPdfService;
+import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
+import fr.miage.collectivit.salesservice.domain.model.OfferEvaluation;
+import fr.miage.collectivit.salesservice.domain.model.OrderItinerary;
+import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.CallerContext;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderDetails;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderItemDetails;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderStoreSummary;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.ReceiptDocument;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.ResendReceiptResult;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExceptionHandler;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.OrderController;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.CreateOrderItemRequest;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.CreateOrderRequest;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderItemResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderStoreSummaryResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.UpdateOrderStatusRequest;
+import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
+import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -47,10 +54,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 @DisplayName("OrderController WebMvc Tests (SLE-186)")
 class OrderControllerTest {
 
-  @Mock private OrderProcessingService orderProcessingService;
-  @Mock private ReceiptPdfService receiptPdfService;
-  @Mock private ReceiptEmailService receiptEmailService;
-  @Mock private fr.miage.collectivit.salesservice.client.StoreClient storeClient;
+  @Mock private ManageOrdersUseCase orderProcessingService;
 
   private MockMvc mockMvc;
   private ObjectMapper objectMapper;
@@ -61,9 +65,7 @@ class OrderControllerTest {
   @BeforeEach
   void setUp() {
     mockMvc =
-        MockMvcBuilders.standaloneSetup(
-                new OrderController(
-                    orderProcessingService, receiptPdfService, receiptEmailService, storeClient))
+        MockMvcBuilders.standaloneSetup(new OrderController(orderProcessingService))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
 
@@ -109,7 +111,8 @@ class OrderControllerTest {
             List.of(storeSummary),
             List.of(itemResp));
 
-    when(orderProcessingService.createOrder(any(), any(), any(), any())).thenReturn(response);
+    when(orderProcessingService.createOrder(any(), any(), any(), any()))
+        .thenReturn(toDetails(response));
 
     mockMvc
         .perform(
@@ -174,7 +177,9 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999")).thenReturn(response);
+    when(orderProcessingService.getOrderByReferenceForCaller(
+            "CMD-CC-20261110-9999", new CallerContext("CLIENT", "cust-1")))
+        .thenReturn(toDetails(response));
 
     mockMvc
         .perform(
@@ -205,7 +210,9 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999")).thenReturn(response);
+    when(orderProcessingService.getOrderByReferenceForCaller(
+            "CMD-CC-20261110-9999", new CallerContext("CLIENT", "cust-1")))
+        .thenThrow(new ForbiddenException("Access denied: you can only consult your own orders"));
 
     mockMvc
         .perform(
@@ -235,7 +242,9 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999")).thenReturn(response);
+    when(orderProcessingService.getOrderByReferenceForCaller(
+            "CMD-CC-20261110-9999", new CallerContext("ADMIN", "admin-1")))
+        .thenReturn(toDetails(response));
 
     mockMvc
         .perform(
@@ -264,7 +273,8 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.getOrders("cust-1", "CLIENT")).thenReturn(List.of(response));
+    when(orderProcessingService.getOrders("cust-1", "CLIENT"))
+        .thenReturn(List.of(toDetails(response)));
 
     mockMvc
         .perform(
@@ -278,7 +288,8 @@ class OrderControllerTest {
   @Test
   @DisplayName("GET /v1/sales/orders/{ref} should return 404 Not Found when order does not exist")
   void shouldReturn404WhenNotFound() throws Exception {
-    when(orderProcessingService.getOrderByReference("UNKNOWN"))
+    when(orderProcessingService.getOrderByReferenceForCaller(
+            "UNKNOWN", new CallerContext("ADMIN", null)))
         .thenThrow(new OrderNotFoundException("Order with reference UNKNOWN not found"));
 
     mockMvc
@@ -308,8 +319,11 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.updateOrderStatus(eq("CMD-CC-20261110-9999"), eq("PAID")))
-        .thenReturn(response);
+    when(orderProcessingService.updateOrderStatus(
+            eq("CMD-CC-20261110-9999"),
+            eq("PAID"),
+            eq(new CallerContext("MERCHANT", "merchant-1"))))
+        .thenReturn(toDetails(response));
 
     mockMvc
         .perform(
@@ -358,10 +372,9 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999"))
-        .thenReturn(existingOrder);
-    when(orderProcessingService.updateOrderStatus(eq("CMD-CC-20261110-9999"), eq("PAID")))
-        .thenReturn(paidOrder);
+    when(orderProcessingService.updateOrderStatus(
+            eq("CMD-CC-20261110-9999"), eq("PAID"), eq(new CallerContext("CLIENT", "cust-1"))))
+        .thenReturn(toDetails(paidOrder));
 
     mockMvc
         .perform(
@@ -395,8 +408,11 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999"))
-        .thenReturn(existingOrder);
+    when(orderProcessingService.updateOrderStatus(
+            eq("CMD-CC-20261110-9999"), eq("COMPLETED"), eq(new CallerContext("CLIENT", "cust-1"))))
+        .thenThrow(
+            new ForbiddenException(
+                "Access denied: clients are only permitted to pay or cancel their own pending orders"));
 
     mockMvc
         .perform(
@@ -449,10 +465,9 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999"))
-        .thenReturn(existingOrder);
-    when(orderProcessingService.updateOrderStatus(eq("CMD-CC-20261110-9999"), eq("CANCELLED")))
-        .thenReturn(cancelledOrder);
+    when(orderProcessingService.updateOrderStatus(
+            eq("CMD-CC-20261110-9999"), eq("CANCELLED"), eq(new CallerContext("CLIENT", "cust-1"))))
+        .thenReturn(toDetails(cancelledOrder));
 
     mockMvc
         .perform(
@@ -486,7 +501,11 @@ class OrderControllerTest {
             List.of(),
             List.of());
 
-    when(orderProcessingService.getOrderByReference("CMD-CC-20261110-9999")).thenReturn(paidOrder);
+    when(orderProcessingService.updateOrderStatus(
+            eq("CMD-CC-20261110-9999"), eq("CANCELLED"), eq(new CallerContext("CLIENT", "cust-1"))))
+        .thenThrow(
+            new ForbiddenException(
+                "Access denied: clients can only cancel orders in PENDING_PAYMENT status"));
 
     mockMvc
         .perform(
@@ -507,7 +526,8 @@ class OrderControllerTest {
   void shouldReturn400WhenStatusInvalid() throws Exception {
     UpdateOrderStatusRequest patchRequest = new UpdateOrderStatusRequest("INVALID_STATUS");
 
-    when(orderProcessingService.updateOrderStatus(eq("CMD-CC-20261110-9999"), eq("INVALID_STATUS")))
+    when(orderProcessingService.updateOrderStatus(
+            eq("CMD-CC-20261110-9999"), eq("INVALID_STATUS"), eq(new CallerContext("ADMIN", null))))
         .thenThrow(new IllegalArgumentException("Invalid order status: INVALID_STATUS"));
 
     mockMvc
@@ -604,9 +624,12 @@ class OrderControllerTest {
             List.of(),
             null);
 
-    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref)).thenReturn(paidOrder);
-    org.mockito.Mockito.when(receiptPdfService.generateReceiptPdf(paidOrder))
-        .thenReturn("%PDF-1.4 test bytes".getBytes());
+    org.mockito.Mockito.when(
+            orderProcessingService.downloadOrderReceipt(
+                ref, new CallerContext(UserRole.CLIENT.name(), "user-10")))
+        .thenReturn(
+            new ReceiptDocument(
+                "%PDF-1.4 test bytes".getBytes(), "bon-de-retrait-" + ref + ".pdf"));
 
     mockMvc
         .perform(
@@ -644,9 +667,10 @@ class OrderControllerTest {
             null,
             Instant.now().minusSeconds(1800));
 
-    when(orderProcessingService.getOrderByReference(ref)).thenReturn(completedOrder);
-    when(receiptPdfService.generateReceiptPdf(completedOrder))
-        .thenReturn("%PDF-1.4 test bytes".getBytes());
+    when(orderProcessingService.downloadOrderReceipt(
+            ref, new CallerContext(UserRole.CLIENT.name(), "user-10")))
+        .thenReturn(
+            new ReceiptDocument("%PDF-1.4 test bytes".getBytes(), "facture-" + ref + ".pdf"));
 
     mockMvc
         .perform(
@@ -683,8 +707,10 @@ class OrderControllerTest {
             List.of(),
             null);
 
-    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref))
-        .thenReturn(pendingOrder);
+    org.mockito.Mockito.when(
+            orderProcessingService.downloadOrderReceipt(
+                ref, new CallerContext(UserRole.CLIENT.name(), "user-10")))
+        .thenThrow(new IllegalStateException("Order not paid yet"));
 
     mockMvc
         .perform(
@@ -715,7 +741,10 @@ class OrderControllerTest {
             List.of(),
             null);
 
-    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref)).thenReturn(paidOrder);
+    org.mockito.Mockito.when(
+            orderProcessingService.downloadOrderReceipt(
+                ref, new CallerContext(UserRole.CLIENT.name(), "user-intruder")))
+        .thenThrow(new ForbiddenException("Access denied"));
 
     mockMvc
         .perform(
@@ -746,8 +775,10 @@ class OrderControllerTest {
             List.of(),
             null);
 
-    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref)).thenReturn(paidOrder);
-    org.mockito.Mockito.when(receiptEmailService.resendReceiptEmail(ref)).thenReturn(true);
+    org.mockito.Mockito.when(
+            orderProcessingService.resendOrderReceipt(
+                ref, new CallerContext(UserRole.CLIENT.name(), "user-10")))
+        .thenReturn(new ResendReceiptResult(true, ref));
 
     mockMvc
         .perform(
@@ -764,9 +795,11 @@ class OrderControllerTest {
   void shouldCalculateOrderItinerarySuccessfully() throws Exception {
     String ref = "CMD-CC-20261113-ITIN";
     UUID storeUid = UUID.fromString("11111111-1111-1111-1111-111111111111");
-    fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse summary =
-        new fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse(
-            storeUid, "Store Test", new BigDecimal("10.00"), 1, List.of());
+    fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderStoreSummaryResponse
+        summary =
+            new fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto
+                .OrderStoreSummaryResponse(
+                storeUid, "Store Test", new BigDecimal("10.00"), 1, List.of());
 
     OrderResponse order =
         new OrderResponse(
@@ -784,13 +817,10 @@ class OrderControllerTest {
             List.of(),
             null);
 
-    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref)).thenReturn(order);
-
-    var mockResponse =
-        new fr.miage.collectivit.salesservice.dto.itinerary.OptimizeItineraryResponse(
-            new fr.miage.collectivit.salesservice.dto.itinerary.ItineraryOriginResponse(
-                "Depart", 50.6, 3.0, true),
-            new fr.miage.collectivit.salesservice.dto.itinerary.ItineraryStepResponse(
+    OrderItinerary mockResponse =
+        new OrderItinerary(
+            new OrderItinerary.Origin("Depart", 50.6, 3.0, true),
+            new OrderItinerary.Step(
                 1,
                 storeUid,
                 "Store Test",
@@ -808,12 +838,15 @@ class OrderControllerTest {
             List.of(),
             1.2,
             4,
-            fr.miage.collectivit.salesservice.dto.itinerary.TransportMode.DRIVING,
+            "DRIVING",
             "https://www.google.com/maps/dir/?api=1&origin=50.6,3.0&destination=50.63,3.06&travelmode=driving",
             false,
             List.of());
 
-    org.mockito.Mockito.when(storeClient.optimizeItinerary(any())).thenReturn(mockResponse);
+    org.mockito.Mockito.when(
+            orderProcessingService.getOrderItinerary(
+                eq(ref), any(), eq(new CallerContext(UserRole.CLIENT.name(), "user-10"))))
+        .thenReturn(mockResponse);
 
     mockMvc
         .perform(
@@ -854,7 +887,10 @@ class OrderControllerTest {
             List.of(),
             null);
 
-    org.mockito.Mockito.when(orderProcessingService.getOrderByReference(ref)).thenReturn(order);
+    org.mockito.Mockito.when(
+            orderProcessingService.getOrderItinerary(
+                eq(ref), any(), eq(new CallerContext(UserRole.CLIENT.name(), "user-10"))))
+        .thenThrow(new IllegalArgumentException("Aucun identifiant de commerce valide"));
 
     mockMvc
         .perform(
@@ -864,8 +900,78 @@ class OrderControllerTest {
                 .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.CLIENT.name())
                 .requestAttr(JwtAuthInterceptor.ATTR_USER_ID, "user-10"))
         .andExpect(status().isBadRequest());
+  }
 
-    org.mockito.Mockito.verifyNoInteractions(storeClient);
+  private static OrderDetails toDetails(OrderResponse r) {
+    List<OrderItemDetails> items =
+        r.items() == null
+            ? List.of()
+            : r.items().stream()
+                .map(
+                    i ->
+                        new OrderItemDetails(
+                            i.uid(),
+                            i.storeUid(),
+                            i.storeName(),
+                            i.productUid(),
+                            i.productName(),
+                            i.unitPrice(),
+                            i.quantity(),
+                            i.totalPrice(),
+                            i.itemType(),
+                            i.pointsCost()))
+                .toList();
+    List<OrderStoreSummary> summaries =
+        r.storeSummaries() == null
+            ? List.of()
+            : r.storeSummaries().stream()
+                .map(
+                    s ->
+                        new OrderStoreSummary(
+                            s.storeUid(),
+                            s.storeName(),
+                            s.subtotal(),
+                            s.itemCount(),
+                            s.items() == null
+                                ? List.of()
+                                : s.items().stream()
+                                    .map(
+                                        i ->
+                                            new OrderItemDetails(
+                                                i.uid(),
+                                                i.storeUid(),
+                                                i.storeName(),
+                                                i.productUid(),
+                                                i.productName(),
+                                                i.unitPrice(),
+                                                i.quantity(),
+                                                i.totalPrice(),
+                                                i.itemType(),
+                                                i.pointsCost()))
+                                    .toList(),
+                            s.pickupStatus(),
+                            s.pickupDeadline(),
+                            s.validatedAt(),
+                            s.pickedUpAt()))
+                .toList();
+    return new OrderDetails(
+        r.uid(),
+        r.orderReference(),
+        r.customerId(),
+        r.customerEmail(),
+        r.clientCode(),
+        r.totalAmount(),
+        r.currency(),
+        r.status(),
+        r.expiresAt(),
+        r.createdAt(),
+        summaries,
+        items,
+        r.receiptSentAt(),
+        r.updatedAt(),
+        r.totalPointsCost(),
+        r.discountAmount(),
+        List.of());
   }
 
   @Test
@@ -873,27 +979,14 @@ class OrderControllerTest {
       "PATCH /v1/sales/orders/{ref}/status should return 403 when MERCHANT customer attempts to mark personal pending order COMPLETED")
   void shouldDenyMerchantCustomerCompletingPersonalPendingOrderWithoutPayment() throws Exception {
     String ref = "CMD-CC-20261207-BYPASS";
-    OrderResponse personalOrder =
-        new OrderResponse(
-            UUID.randomUUID(),
-            ref,
-            "merchant-buyer-1",
-            "merchant@test.fr",
-            "CLI-M01",
-            new BigDecimal("45.00"),
-            "EUR",
-            "PENDING_PAYMENT",
-            Instant.now().plusSeconds(1800),
-            Instant.now(),
-            List.of(),
-            List.of());
 
-    when(orderProcessingService.getOrderByReference(ref)).thenReturn(personalOrder);
-    org.mockito.Mockito.doThrow(
+    when(orderProcessingService.updateOrderStatus(
+            eq(ref),
+            eq("COMPLETED"),
+            eq(new CallerContext(UserRole.MERCHANT.name(), "merchant-buyer-1", "merchant-jwt"))))
+        .thenThrow(
             new ForbiddenException(
-                "Access denied: merchants can only access orders containing their own stores"))
-        .when(orderProcessingService)
-        .verifyMerchantOwnsOrderStore(personalOrder, "merchant-jwt");
+                "Access denied: merchants can only access orders containing their own stores"));
 
     mockMvc
         .perform(
@@ -905,9 +998,6 @@ class OrderControllerTest {
                 .content(
                     objectMapper.writeValueAsString(new UpdateOrderStatusRequest("COMPLETED"))))
         .andExpect(status().isForbidden());
-
-    org.mockito.Mockito.verify(orderProcessingService, org.mockito.Mockito.never())
-        .updateOrderStatus(any(), any());
   }
 
   @Test
@@ -915,27 +1005,14 @@ class OrderControllerTest {
       "PATCH /v1/sales/orders/{ref}/status should return 403 when MERCHANT customer tries to cancel already PAID personal order")
   void shouldDenyMerchantCustomerCancellingPaidPersonalOrder() throws Exception {
     String ref = "CMD-CC-20261207-PAID";
-    OrderResponse personalPaidOrder =
-        new OrderResponse(
-            UUID.randomUUID(),
-            ref,
-            "merchant-buyer-1",
-            "merchant@test.fr",
-            "CLI-M01",
-            new BigDecimal("20.00"),
-            "EUR",
-            "PAID",
-            Instant.now().plusSeconds(1800),
-            Instant.now(),
-            List.of(),
-            List.of());
 
-    when(orderProcessingService.getOrderByReference(ref)).thenReturn(personalPaidOrder);
-    org.mockito.Mockito.doThrow(
+    when(orderProcessingService.updateOrderStatus(
+            eq(ref),
+            eq("CANCELLED"),
+            eq(new CallerContext(UserRole.MERCHANT.name(), "merchant-buyer-1", "merchant-jwt"))))
+        .thenThrow(
             new ForbiddenException(
-                "Access denied: merchants can only access orders containing their own stores"))
-        .when(orderProcessingService)
-        .verifyMerchantOwnsOrderStore(personalPaidOrder, "merchant-jwt");
+                "Access denied: merchants can only access orders containing their own stores"));
 
     mockMvc
         .perform(
@@ -947,9 +1024,6 @@ class OrderControllerTest {
                 .content(
                     objectMapper.writeValueAsString(new UpdateOrderStatusRequest("CANCELLED"))))
         .andExpect(status().isForbidden());
-
-    org.mockito.Mockito.verify(orderProcessingService, org.mockito.Mockito.never())
-        .updateOrderStatus(any(), any());
   }
 
   @Test
@@ -957,22 +1031,14 @@ class OrderControllerTest {
       "PATCH /v1/sales/orders/{ref}/status should return 403 when MERCHANT store owner tries to complete PENDING_PAYMENT order")
   void shouldDenyMerchantSellerCompletingUnpaidOrder() throws Exception {
     String ref = "CMD-CC-20261207-UNPAID";
-    OrderResponse unpaidOrder =
-        new OrderResponse(
-            UUID.randomUUID(),
-            ref,
-            "other-customer",
-            "client@test.fr",
-            "CLI-001",
-            new BigDecimal("30.00"),
-            "EUR",
-            "PENDING_PAYMENT",
-            Instant.now().plusSeconds(1800),
-            Instant.now(),
-            List.of(),
-            List.of());
 
-    when(orderProcessingService.getOrderByReference(ref)).thenReturn(unpaidOrder);
+    when(orderProcessingService.updateOrderStatus(
+            eq(ref),
+            eq("COMPLETED"),
+            eq(new CallerContext(UserRole.MERCHANT.name(), "merchant-seller-1", "seller-jwt"))))
+        .thenThrow(
+            new ForbiddenException(
+                "Access denied: only PAID orders can be transitioned to COMPLETED"));
 
     mockMvc
         .perform(
@@ -989,9 +1055,6 @@ class OrderControllerTest {
                 .value(
                     org.hamcrest.Matchers.containsString(
                         "only PAID orders can be transitioned to COMPLETED")));
-
-    org.mockito.Mockito.verify(orderProcessingService, org.mockito.Mockito.never())
-        .updateOrderStatus(any(), any());
   }
 
   @Test
@@ -999,7 +1062,7 @@ class OrderControllerTest {
       "PATCH /v1/sales/orders/{ref}/status should allow MERCHANT customer to pay their own PENDING_PAYMENT order")
   void shouldAllowMerchantCustomerToPayPersonalPendingOrder() throws Exception {
     String ref = "CMD-CC-20261207-SELF-PAY";
-    OrderResponse pendingOrder =
+    OrderResponse paidOrder =
         new OrderResponse(
             UUID.randomUUID(),
             ref,
@@ -1008,28 +1071,17 @@ class OrderControllerTest {
             "CLI-M01",
             new BigDecimal("15.00"),
             "EUR",
-            "PENDING_PAYMENT",
+            "PAID",
             Instant.now().plusSeconds(1800),
             Instant.now(),
             List.of(),
             List.of());
-    OrderResponse paidOrder =
-        new OrderResponse(
-            pendingOrder.uid(),
-            ref,
-            "merchant-buyer-1",
-            "merchant@test.fr",
-            "CLI-M01",
-            new BigDecimal("15.00"),
-            "EUR",
-            "PAID",
-            pendingOrder.expiresAt(),
-            pendingOrder.createdAt(),
-            List.of(),
-            List.of());
 
-    when(orderProcessingService.getOrderByReference(ref)).thenReturn(pendingOrder);
-    when(orderProcessingService.updateOrderStatus(eq(ref), eq("PAID"))).thenReturn(paidOrder);
+    when(orderProcessingService.updateOrderStatus(
+            eq(ref),
+            eq("PAID"),
+            eq(new CallerContext(UserRole.MERCHANT.name(), "merchant-buyer-1", "merchant-jwt"))))
+        .thenReturn(toDetails(paidOrder));
 
     mockMvc
         .perform(
@@ -1041,8 +1093,6 @@ class OrderControllerTest {
                 .content(objectMapper.writeValueAsString(new UpdateOrderStatusRequest("PAID"))))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("PAID"));
-
-    org.mockito.Mockito.verify(orderProcessingService).verifyOrderPaymentSettled(ref);
   }
 
   @Test
@@ -1058,8 +1108,8 @@ class OrderControllerTest {
             null,
             null);
 
-    fr.miage.collectivit.salesservice.dto.OfferEvaluationResult result =
-        new fr.miage.collectivit.salesservice.dto.OfferEvaluationResult(
+    OfferEvaluation result =
+        new OfferEvaluation(
             new BigDecimal("10.00"),
             new BigDecimal("2.00"),
             new BigDecimal("8.00"),

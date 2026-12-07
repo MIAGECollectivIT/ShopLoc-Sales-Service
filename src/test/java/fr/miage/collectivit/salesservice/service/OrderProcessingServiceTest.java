@@ -8,23 +8,24 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import fr.miage.collectivit.salesservice.client.StoreClient;
-import fr.miage.collectivit.salesservice.dto.CreateOrderItemRequest;
-import fr.miage.collectivit.salesservice.dto.CreateOrderRequest;
-import fr.miage.collectivit.salesservice.dto.OrderResponse;
-import fr.miage.collectivit.salesservice.dto.OrderStoreSummaryResponse;
-import fr.miage.collectivit.salesservice.dto.event.OrderPaidKafkaEvent;
-import fr.miage.collectivit.salesservice.exception.ForbiddenException;
-import fr.miage.collectivit.salesservice.exception.OrderNotFoundException;
-import fr.miage.collectivit.salesservice.exception.StoreServiceUnavailableException;
-import fr.miage.collectivit.salesservice.model.Order;
-import fr.miage.collectivit.salesservice.model.OrderItem;
-import fr.miage.collectivit.salesservice.model.OrderStatus;
-import fr.miage.collectivit.salesservice.model.WalletTransactionType;
-import fr.miage.collectivit.salesservice.repository.OrderRepository;
-import fr.miage.collectivit.salesservice.repository.PaymentTransactionRepository;
-import fr.miage.collectivit.salesservice.repository.WalletTransactionRepository;
-import fr.miage.collectivit.salesservice.service.receipt.OrderPaidEvent;
+import fr.miage.collectivit.salesservice.application.service.OrderProcessingService;
+import fr.miage.collectivit.salesservice.domain.exception.ForbiddenException;
+import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
+import fr.miage.collectivit.salesservice.domain.exception.StoreServiceUnavailableException;
+import fr.miage.collectivit.salesservice.domain.model.Order;
+import fr.miage.collectivit.salesservice.domain.model.OrderItem;
+import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
+import fr.miage.collectivit.salesservice.domain.model.WalletTransactionType;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.CreateOrderCommand;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderDetails;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderItemCommand;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderStoreSummary;
+import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.OrderPaidMessage;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.PaymentTransactionPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
+import fr.miage.collectivit.salesservice.domain.port.out.WalletTransactionPersistencePort;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -39,17 +40,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("OrderProcessingService Unit Tests (SLE-186)")
 class OrderProcessingServiceTest {
 
-  @Mock private OrderRepository orderRepository;
-  @Mock private StoreClient storeClient;
-  @Mock private ApplicationEventPublisher applicationEventPublisher;
-  @Mock private PaymentTransactionRepository paymentTransactionRepository;
-  @Mock private WalletTransactionRepository walletTransactionRepository;
+  @Mock private OrderPersistencePort orderRepository;
+  @Mock private StoreGatewayPort storeClient;
+  @Mock private ApplicationEventPublisherPort applicationEventPublisher;
+  @Mock private PaymentTransactionPersistencePort paymentTransactionRepository;
+  @Mock private WalletTransactionPersistencePort walletTransactionRepository;
 
   private static final UUID STORE_UID_1 = UUID.fromString("11111111-1111-1111-1111-111111111001");
   private static final UUID STORE_UID_2 = UUID.fromString("11111111-1111-1111-1111-111111111002");
@@ -85,24 +85,24 @@ class OrderProcessingServiceTest {
   @DisplayName(
       "Should create multi-store order with calculated amounts, breakdown and PENDING_PAYMENT status")
   void shouldCreateOrderSuccessfully() {
-    CreateOrderItemRequest item1 =
-        new CreateOrderItemRequest(
+    OrderItemCommand item1 =
+        new OrderItemCommand(
             STORE_UID_1,
             "Boulangerie Le Moulin",
             PRODUCT_UID_2,
             "Baguette de Tradition",
             new BigDecimal("1.35"),
             2);
-    CreateOrderItemRequest item2 =
-        new CreateOrderItemRequest(
+    OrderItemCommand item2 =
+        new OrderItemCommand(
             STORE_UID_1,
             "Boulangerie Le Moulin",
             PRODUCT_UID_3,
             "Croissant Pur Beurre",
             new BigDecimal("1.60"),
             1);
-    CreateOrderItemRequest item3 =
-        new CreateOrderItemRequest(
+    OrderItemCommand item3 =
+        new OrderItemCommand(
             STORE_UID_2,
             "Librairie Le Furet",
             PRODUCT_UID_6,
@@ -110,8 +110,8 @@ class OrderProcessingServiceTest {
             new BigDecimal("22.00"),
             1);
 
-    CreateOrderRequest request =
-        new CreateOrderRequest(List.of(item1, item2, item3), "CLI-99482", "client@example.com");
+    CreateOrderCommand request =
+        new CreateOrderCommand(List.of(item1, item2, item3), "client@example.com");
 
     when(storeClient.getProductPrice(STORE_UID_1, PRODUCT_UID_2))
         .thenReturn(Optional.of(new BigDecimal("1.35")));
@@ -128,7 +128,7 @@ class OrderProcessingServiceTest {
               return o;
             });
 
-    OrderResponse response =
+    OrderDetails response =
         orderProcessingService.createOrder(request, "user-42", "auth@example.com", "CLI-JWT-42");
 
     assertThat(response).isNotNull();
@@ -182,7 +182,7 @@ class OrderProcessingServiceTest {
   @Test
   @DisplayName("Should throw IllegalArgumentException when items list is empty or null")
   void shouldRejectOrderWithEmptyItems() {
-    CreateOrderRequest request = new CreateOrderRequest(List.of(), null, null);
+    CreateOrderCommand request = new CreateOrderCommand(List.of(), null);
 
     assertThatThrownBy(() -> orderProcessingService.createOrder(request, null, null))
         .isInstanceOf(IllegalArgumentException.class)
@@ -225,7 +225,7 @@ class OrderProcessingServiceTest {
     when(orderRepository.findByOrderReference("CMD-CC-20261110-1234"))
         .thenReturn(Optional.of(order));
 
-    OrderResponse response = orderProcessingService.getOrderByReference("CMD-CC-20261110-1234");
+    OrderDetails response = orderProcessingService.getOrderByReference("CMD-CC-20261110-1234");
 
     assertThat(response.orderReference()).isEqualTo("CMD-CC-20261110-1234");
     assertThat(response.status()).isEqualTo("PENDING_PAYMENT");
@@ -263,7 +263,7 @@ class OrderProcessingServiceTest {
         .thenReturn(Optional.of(order));
     when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
 
-    OrderResponse response =
+    OrderDetails response =
         orderProcessingService.updateOrderStatus("CMD-CC-20261110-1234", "PAID");
 
     assertThat(response.status()).isEqualTo("PAID");
@@ -321,10 +321,10 @@ class OrderProcessingServiceTest {
 
     orderProcessingService.updateOrderStatus("CMD-CC-PAID-001", "PAID");
 
-    ArgumentCaptor<OrderPaidEvent> captor = ArgumentCaptor.forClass(OrderPaidEvent.class);
-    verify(applicationEventPublisher).publishEvent(captor.capture());
+    ArgumentCaptor<OrderPaidMessage> captor = ArgumentCaptor.forClass(OrderPaidMessage.class);
+    verify(applicationEventPublisher).publishOrderPaid(any(), captor.capture());
 
-    OrderPaidKafkaEvent captured = captor.getValue().kafkaEvent();
+    OrderPaidMessage captured = captor.getValue();
     assertThat(captured).isNotNull();
     assertThat(captured.orderReference()).isEqualTo("CMD-CC-PAID-001");
     assertThat(captured.customerId()).isEqualTo("user-777");
@@ -385,7 +385,7 @@ class OrderProcessingServiceTest {
     when(orderRepository.findByOrderReference("CMD-CC-2")).thenReturn(Optional.of(order));
     when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
 
-    OrderResponse cancelled = orderProcessingService.updateOrderStatus("CMD-CC-2", "CANCELLED");
+    OrderDetails cancelled = orderProcessingService.updateOrderStatus("CMD-CC-2", "CANCELLED");
     assertThat(cancelled.status()).isEqualTo("CANCELLED");
     verify(storeClient).updateStock(STORE_UID_1, PRODUCT_UID_10, 3);
 
@@ -397,7 +397,7 @@ class OrderProcessingServiceTest {
             .build();
     when(orderRepository.findByOrderReference("CMD-CC-3")).thenReturn(Optional.of(order2));
 
-    OrderResponse expired = orderProcessingService.updateOrderStatus("CMD-CC-3", "EXPIRED");
+    OrderDetails expired = orderProcessingService.updateOrderStatus("CMD-CC-3", "EXPIRED");
     assertThat(expired.status()).isEqualTo("EXPIRED");
   }
 
@@ -423,11 +423,10 @@ class OrderProcessingServiceTest {
   @Test
   @DisplayName("Should reject order creation when unit price does not match store price")
   void shouldRejectOrderCreationWhenPriceMismatched() {
-    CreateOrderItemRequest tamperedItem =
-        new CreateOrderItemRequest(
+    OrderItemCommand tamperedItem =
+        new OrderItemCommand(
             STORE_UID_1, "Store 1", PRODUCT_UID_10, "Expensive Product", new BigDecimal("0.01"), 1);
-    CreateOrderRequest request =
-        new CreateOrderRequest(List.of(tamperedItem), "CLI-1", "test@test.fr");
+    CreateOrderCommand request = new CreateOrderCommand(List.of(tamperedItem), "test@test.fr");
 
     when(storeClient.getProductPrice(STORE_UID_1, PRODUCT_UID_10))
         .thenReturn(Optional.of(new BigDecimal("59.99")));
@@ -440,11 +439,10 @@ class OrderProcessingServiceTest {
   @Test
   @DisplayName("Should reject order creation when unit price is null or non-positive")
   void shouldRejectOrderCreationWhenUnitPriceNonPositive() {
-    CreateOrderItemRequest zeroPriceItem =
-        new CreateOrderItemRequest(
+    OrderItemCommand zeroPriceItem =
+        new OrderItemCommand(
             STORE_UID_1, "Store 1", PRODUCT_UID_10, "Free Product", BigDecimal.ZERO, 1);
-    CreateOrderRequest request =
-        new CreateOrderRequest(List.of(zeroPriceItem), "CLI-1", "test@test.fr");
+    CreateOrderCommand request = new CreateOrderCommand(List.of(zeroPriceItem), "test@test.fr");
 
     assertThatThrownBy(() -> orderProcessingService.createOrder(request, "cust-1", "test@test.fr"))
         .isInstanceOf(IllegalArgumentException.class)
@@ -454,14 +452,14 @@ class OrderProcessingServiceTest {
   @Test
   @DisplayName("Should rollback previously reserved items when subsequent reservation fails")
   void shouldRollbackStockWhenReservationFails() {
-    CreateOrderItemRequest item1 =
-        new CreateOrderItemRequest(
+    OrderItemCommand item1 =
+        new OrderItemCommand(
             STORE_UID_1, "Store 1", PRODUCT_UID_101, "P1", new BigDecimal("5.00"), 2);
-    CreateOrderItemRequest item2 =
-        new CreateOrderItemRequest(
+    OrderItemCommand item2 =
+        new OrderItemCommand(
             STORE_UID_1, "Store 1", PRODUCT_UID_102, "P2", new BigDecimal("10.00"), 1);
 
-    CreateOrderRequest request = new CreateOrderRequest(List.of(item1, item2), "CLI-1", null);
+    CreateOrderCommand request = new CreateOrderCommand(List.of(item1, item2), null);
 
     when(storeClient.getProductPrice(STORE_UID_1, PRODUCT_UID_101))
         .thenReturn(Optional.of(new BigDecimal("5.00")));
@@ -485,16 +483,16 @@ class OrderProcessingServiceTest {
   @Test
   @DisplayName("Should fallback to payload customerEmail when authenticated email is null or blank")
   void shouldFallbackToPayloadEmail() {
-    CreateOrderItemRequest item =
-        new CreateOrderItemRequest(
+    OrderItemCommand item =
+        new OrderItemCommand(
             STORE_UID_1, "Store", PRODUCT_UID_2, "Product", new BigDecimal("10.00"), 1);
-    CreateOrderRequest request = new CreateOrderRequest(List.of(item), null, "guest@fallback.com");
+    CreateOrderCommand request = new CreateOrderCommand(List.of(item), "guest@fallback.com");
 
     when(storeClient.getProductPrice(STORE_UID_1, PRODUCT_UID_2))
         .thenReturn(Optional.of(new BigDecimal("10.00")));
     when(orderRepository.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
 
-    OrderResponse response = orderProcessingService.createOrder(request, null, "   ");
+    OrderDetails response = orderProcessingService.createOrder(request, null, "   ");
 
     assertThat(response.customerId()).isNull();
     assertThat(response.customerEmail()).isEqualTo("guest@fallback.com");
@@ -503,10 +501,10 @@ class OrderProcessingServiceTest {
   @Test
   @DisplayName("Should fail closed when Store Service cannot verify product price")
   void shouldFailClosedWhenStorePriceUnavailable() {
-    CreateOrderItemRequest item =
-        new CreateOrderItemRequest(
+    OrderItemCommand item =
+        new OrderItemCommand(
             STORE_UID_1, "Store", PRODUCT_UID_2, "Product", new BigDecimal("10.00"), 1);
-    CreateOrderRequest request = new CreateOrderRequest(List.of(item), null, "client@test.fr");
+    CreateOrderCommand request = new CreateOrderCommand(List.of(item), "client@test.fr");
 
     when(storeClient.getProductPrice(STORE_UID_1, PRODUCT_UID_2)).thenReturn(Optional.empty());
 
@@ -565,11 +563,19 @@ class OrderProcessingServiceTest {
   @Test
   @DisplayName("Should reject MERCHANT access when merchant does not own any store in the order")
   void shouldRejectMerchantNotOwningOrderStore() {
-    OrderStoreSummaryResponse summary =
-        new OrderStoreSummaryResponse(
-            STORE_UID_99, "Other Store", new BigDecimal("10.00"), 1, List.of());
-    OrderResponse order =
-        new OrderResponse(
+    OrderStoreSummary summary =
+        new OrderStoreSummary(
+            STORE_UID_99,
+            "Other Store",
+            new BigDecimal("10.00"),
+            1,
+            List.of(),
+            null,
+            null,
+            null,
+            null);
+    OrderDetails order =
+        new OrderDetails(
             UUID.randomUUID(),
             "CMD-CC-IDOR",
             "cust-1",
@@ -581,6 +587,11 @@ class OrderProcessingServiceTest {
             Instant.now().plusSeconds(1800),
             Instant.now(),
             List.of(summary),
+            List.of(),
+            null,
+            null,
+            0,
+            BigDecimal.ZERO,
             List.of());
     when(storeClient.getMerchantStoreUids("merchant-jwt"))
         .thenReturn(Set.of(STORE_UID_1, STORE_UID_2));
@@ -621,5 +632,40 @@ class OrderProcessingServiceTest {
     assertThat(staleOrder.getStatus()).isEqualTo(OrderStatus.EXPIRED);
     verify(storeClient).updateStock(STORE_UID_1, PRODUCT_UID_1, 3);
     verify(orderRepository).saveAll(List.of(staleOrder));
+  }
+
+  @Test
+  @DisplayName("getOrders should not throw NPE when an order item has null storeUid")
+  void shouldListOrdersWhenItemHasNullStoreUid() {
+    OrderItem item =
+        OrderItem.builder()
+            .uid(UUID.randomUUID())
+            .storeUid(null)
+            .storeName("Legacy Store")
+            .productUid(PRODUCT_UID_1)
+            .productName("Pain")
+            .quantity(1)
+            .unitPrice(new BigDecimal("2.50"))
+            .totalPrice(new BigDecimal("2.50"))
+            .build();
+    Order order =
+        Order.builder()
+            .id(1L)
+            .uid(UUID.randomUUID())
+            .orderReference("CMD-CC-LEGACY-1")
+            .customerId("cust-1")
+            .totalAmount(new BigDecimal("2.50"))
+            .currency("EUR")
+            .status(OrderStatus.PAID)
+            .items(List.of(item))
+            .build();
+
+    when(orderRepository.findByCustomerIdOrderByCreatedAtDesc("cust-1")).thenReturn(List.of(order));
+
+    List<OrderDetails> result = orderProcessingService.getOrders("cust-1", "CLIENT");
+
+    assertThat(result).hasSize(1);
+    assertThat(result.getFirst().storeSummaries()).hasSize(1);
+    assertThat(result.getFirst().storeSummaries().getFirst().storeUid()).isNull();
   }
 }

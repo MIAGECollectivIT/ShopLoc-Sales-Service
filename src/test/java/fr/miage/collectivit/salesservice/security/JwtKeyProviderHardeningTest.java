@@ -1,4 +1,4 @@
-package fr.miage.collectivit.salesservice.security;
+package fr.miage.collectivit.salesservice.infrastructure.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

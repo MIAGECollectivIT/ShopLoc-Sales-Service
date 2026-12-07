@@ -1,4 +1,4 @@
-package fr.miage.collectivit.salesservice.dto.event;
+package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

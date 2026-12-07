@@ -6,17 +6,16 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import fr.miage.collectivit.salesservice.client.LoyaltyRateClient;
-import fr.miage.collectivit.salesservice.dto.MerchantLoyaltyRateDto;
-import fr.miage.collectivit.salesservice.dto.PhysicalSaleRequest;
-import fr.miage.collectivit.salesservice.dto.PhysicalSaleResponse;
-import fr.miage.collectivit.salesservice.dto.event.PhysicalPaymentCompletedEvent;
-import fr.miage.collectivit.salesservice.event.PhysicalPaymentEventPublisher;
-import fr.miage.collectivit.salesservice.event.TransactionApprovedKafkaEvent;
-import fr.miage.collectivit.salesservice.event.TransactionEventPublisher;
-import fr.miage.collectivit.salesservice.exception.PhysicalSaleNotFoundException;
-import fr.miage.collectivit.salesservice.model.PhysicalSaleTransaction;
-import fr.miage.collectivit.salesservice.repository.PhysicalSaleTransactionRepository;
+import fr.miage.collectivit.salesservice.application.service.PhysicalSaleService;
+import fr.miage.collectivit.salesservice.domain.exception.PhysicalSaleNotFoundException;
+import fr.miage.collectivit.salesservice.domain.model.MerchantLoyaltyRate;
+import fr.miage.collectivit.salesservice.domain.model.PhysicalSaleTransaction;
+import fr.miage.collectivit.salesservice.domain.port.in.ProcessPhysicalSaleUseCase.RecordPhysicalSaleCommand;
+import fr.miage.collectivit.salesservice.domain.port.out.LoyaltyRatePort;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.PhysicalPaymentMessage;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort.TransactionApprovedMessage;
+import fr.miage.collectivit.salesservice.domain.port.out.PhysicalSaleTransactionPersistencePort;
 import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,50 +31,43 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @DisplayName("PhysicalSaleService Unit Tests")
 class PhysicalSaleServiceTest {
 
-  @Mock private PhysicalSaleTransactionRepository repository;
-  @Mock private LoyaltyRateClient loyaltyRateClient;
-  @Mock private TransactionEventPublisher transactionEventPublisher;
-  @Mock private PhysicalPaymentEventPublisher physicalPaymentEventPublisher;
+  @Mock private PhysicalSaleTransactionPersistencePort repository;
+  @Mock private LoyaltyRatePort loyaltyRatePort;
+  @Mock private OrderEventPublisherPort eventPublisherPort;
 
   private PhysicalSaleService physicalSaleService;
 
   @BeforeEach
   void setUp() {
-    physicalSaleService =
-        new PhysicalSaleService(
-            repository,
-            loyaltyRateClient,
-            transactionEventPublisher,
-            physicalPaymentEventPublisher);
+    physicalSaleService = new PhysicalSaleService(repository, loyaltyRatePort, eventPublisherPort);
   }
 
   @Test
   @DisplayName("Should record physical sale and calculate points accurately with custom rate")
   void shouldRecordPhysicalSaleWithCustomRate() {
     UUID storeUid = UUID.fromString("11111111-1111-1111-1111-111111111010");
-    MerchantLoyaltyRateDto customRate =
-        new MerchantLoyaltyRateDto(storeUid, new BigDecimal("2.00"), new BigDecimal("1.0"), true);
-    when(loyaltyRateClient.getStoreLoyaltyRate(storeUid)).thenReturn(customRate);
+    MerchantLoyaltyRate customRate =
+        new MerchantLoyaltyRate(storeUid, new BigDecimal("2.00"), new BigDecimal("1.0"), true);
+    when(loyaltyRatePort.getStoreLoyaltyRate(storeUid)).thenReturn(customRate);
 
-    PhysicalSaleRequest request =
-        new PhysicalSaleRequest(
+    RecordPhysicalSaleCommand request =
+        new RecordPhysicalSaleCommand(
             storeUid, "k7P9xQ2", "cust-123", new BigDecimal("25.50"), "EUR", "CASH");
 
     when(repository.save(any(PhysicalSaleTransaction.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
 
-    PhysicalSaleResponse response =
+    PhysicalSaleTransaction response =
         physicalSaleService.recordPhysicalSale(request, "merchant-user-456");
 
     assertThat(response).isNotNull();
-    assertThat(response.uid()).isNotNull();
-    assertThat(response.storeUid()).isEqualTo(storeUid);
-    assertThat(response.clientCode()).isEqualTo("K7P9XQ2");
-    assertThat(response.amount()).isEqualByComparingTo(new BigDecimal("25.50"));
-    // 25.50 * 1.0 / 2.00 = 12.75 -> floor to nearest 0.5 step is 12.5 points
-    assertThat(response.pointsEarned()).isEqualByComparingTo(new BigDecimal("12.5"));
-    assertThat(response.status()).isEqualTo("COMPLETED");
-    assertThat(response.transactionReference()).startsWith("PHYS-");
+    assertThat(response.getUid()).isNotNull();
+    assertThat(response.getStoreUid()).isEqualTo(storeUid);
+    assertThat(response.getClientCode()).isEqualTo("K7P9XQ2");
+    assertThat(response.getAmount()).isEqualByComparingTo(new BigDecimal("25.50"));
+    assertThat(response.getPointsEarned()).isEqualByComparingTo(new BigDecimal("12.5"));
+    assertThat(response.getStatus()).isEqualTo("COMPLETED");
+    assertThat(response.getTransactionReference()).startsWith("PHYS-");
 
     ArgumentCaptor<PhysicalSaleTransaction> captor =
         ArgumentCaptor.forClass(PhysicalSaleTransaction.class);
@@ -84,21 +76,21 @@ class PhysicalSaleServiceTest {
     assertThat(saved.getMerchantId()).isEqualTo("merchant-user-456");
     assertThat(saved.getPointsRateApplied()).isEqualTo("2.00 EUR = 1.0 PTS");
 
-    ArgumentCaptor<PhysicalPaymentCompletedEvent> eventCaptor =
-        ArgumentCaptor.forClass(PhysicalPaymentCompletedEvent.class);
-    verify(physicalPaymentEventPublisher).publishPhysicalPaymentCompleted(eventCaptor.capture());
-    PhysicalPaymentCompletedEvent publishedEvent = eventCaptor.getValue();
-    assertThat(publishedEvent.transactionReference()).isEqualTo(response.transactionReference());
+    ArgumentCaptor<PhysicalPaymentMessage> eventCaptor =
+        ArgumentCaptor.forClass(PhysicalPaymentMessage.class);
+    verify(eventPublisherPort).publishPhysicalPaymentCompleted(eventCaptor.capture());
+    PhysicalPaymentMessage publishedEvent = eventCaptor.getValue();
+    assertThat(publishedEvent.transactionReference()).isEqualTo(response.getTransactionReference());
     assertThat(publishedEvent.storeUid()).isEqualTo(storeUid);
     assertThat(publishedEvent.clientCode()).isEqualTo("K7P9XQ2");
     assertThat(publishedEvent.customerId()).isEqualTo("cust-123");
     assertThat(publishedEvent.amount()).isEqualByComparingTo(new BigDecimal("25.50"));
     assertThat(publishedEvent.currency()).isEqualTo("EUR");
 
-    ArgumentCaptor<TransactionApprovedKafkaEvent> txCaptor =
-        ArgumentCaptor.forClass(TransactionApprovedKafkaEvent.class);
-    verify(transactionEventPublisher).publishTransactionApproved(txCaptor.capture());
-    TransactionApprovedKafkaEvent txEvent = txCaptor.getValue();
+    ArgumentCaptor<TransactionApprovedMessage> txCaptor =
+        ArgumentCaptor.forClass(TransactionApprovedMessage.class);
+    verify(eventPublisherPort).publishTransactionApproved(txCaptor.capture());
+    TransactionApprovedMessage txEvent = txCaptor.getValue();
     assertThat(txEvent.transactionId()).isEqualTo(saved.getUid().toString());
     assertThat(UUID.fromString(txEvent.transactionId())).isEqualTo(saved.getUid());
   }
@@ -107,38 +99,37 @@ class PhysicalSaleServiceTest {
   @DisplayName("Should record physical sale using default loyalty rate (1 EUR = 1 PT)")
   void shouldRecordPhysicalSaleWithDefaultRate() {
     UUID storeUid = UUID.fromString("11111111-1111-1111-1111-111111111005");
-    MerchantLoyaltyRateDto defaultRate = MerchantLoyaltyRateDto.defaultForStore(storeUid);
-    when(loyaltyRateClient.getStoreLoyaltyRate(storeUid)).thenReturn(defaultRate);
+    MerchantLoyaltyRate defaultRate =
+        new MerchantLoyaltyRate(storeUid, new BigDecimal("1.00"), new BigDecimal("1.0"), false);
+    when(loyaltyRatePort.getStoreLoyaltyRate(storeUid)).thenReturn(defaultRate);
 
-    PhysicalSaleRequest request =
-        new PhysicalSaleRequest(storeUid, "ABC1234", null, new BigDecimal("42.00"), "EUR", "CARD");
+    RecordPhysicalSaleCommand request =
+        new RecordPhysicalSaleCommand(
+            storeUid, "ABC1234", null, new BigDecimal("42.00"), "EUR", "CARD");
 
     when(repository.save(any(PhysicalSaleTransaction.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
 
-    PhysicalSaleResponse response = physicalSaleService.recordPhysicalSale(request, null);
+    PhysicalSaleTransaction response = physicalSaleService.recordPhysicalSale(request, null);
 
     assertThat(response).isNotNull();
-    assertThat(response.pointsEarned()).isEqualByComparingTo(new BigDecimal("42.0"));
-    assertThat(response.merchantId()).isEqualTo("ANONYMOUS_MERCHANT");
+    assertThat(response.getPointsEarned()).isEqualByComparingTo(new BigDecimal("42.0"));
+    assertThat(response.getMerchantId()).isEqualTo("ANONYMOUS_MERCHANT");
   }
 
   @Test
   @DisplayName("Should calculate points with half-point granularity (0.5 steps)")
   void shouldCalculatePointsWithHalfPointGranularity() {
-    MerchantLoyaltyRateDto rate =
-        new MerchantLoyaltyRateDto(
+    MerchantLoyaltyRate rate =
+        new MerchantLoyaltyRate(
             UUID.randomUUID(), new BigDecimal("1.00"), new BigDecimal("0.5"), true);
 
-    // 10.00 EUR * 0.5 = 5.0 points
     BigDecimal points1 = physicalSaleService.calculatePoints(new BigDecimal("10.00"), rate);
     assertThat(points1).isEqualByComparingTo(new BigDecimal("5.0"));
 
-    // 3.00 EUR * 0.5 = 1.5 points
     BigDecimal points2 = physicalSaleService.calculatePoints(new BigDecimal("3.00"), rate);
     assertThat(points2).isEqualByComparingTo(new BigDecimal("1.5"));
 
-    // 3.90 EUR * 0.5 = 1.95 -> floor(1.95 * 2)/2 = floor(3.9)/2 = 3/2 = 1.5 points
     BigDecimal points3 = physicalSaleService.calculatePoints(new BigDecimal("3.90"), rate);
     assertThat(points3).isEqualByComparingTo(new BigDecimal("1.5"));
   }
@@ -163,9 +154,9 @@ class PhysicalSaleServiceTest {
 
     when(repository.findByTransactionReference(ref)).thenReturn(Optional.of(entity));
 
-    PhysicalSaleResponse response = physicalSaleService.getByReference(ref);
-    assertThat(response.transactionReference()).isEqualTo(ref);
-    assertThat(response.pointsEarned()).isEqualByComparingTo("15.0");
+    PhysicalSaleTransaction response = physicalSaleService.getPhysicalSaleByReference(ref);
+    assertThat(response.getTransactionReference()).isEqualTo(ref);
+    assertThat(response.getPointsEarned()).isEqualByComparingTo("15.0");
   }
 
   @Test
@@ -173,7 +164,7 @@ class PhysicalSaleServiceTest {
   void shouldThrowWhenNotFound() {
     when(repository.findByTransactionReference("UNKNOWN")).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> physicalSaleService.getByReference("UNKNOWN"))
+    assertThatThrownBy(() -> physicalSaleService.getPhysicalSaleByReference("UNKNOWN"))
         .isInstanceOf(PhysicalSaleNotFoundException.class)
         .hasMessageContaining("UNKNOWN");
   }

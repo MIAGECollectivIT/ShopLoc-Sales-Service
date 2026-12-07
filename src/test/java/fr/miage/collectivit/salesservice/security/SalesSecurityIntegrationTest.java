@@ -1,4 +1,4 @@
-package fr.miage.collectivit.salesservice.security;
+package fr.miage.collectivit.salesservice.infrastructure.security;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;

@@ -9,10 +9,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import fr.miage.collectivit.salesservice.bdd.common.AbstractScenario;
 import fr.miage.collectivit.salesservice.bdd.common.ScenarioContext;
-import fr.miage.collectivit.salesservice.client.LoyaltyRateClient;
-import fr.miage.collectivit.salesservice.client.StoreClient;
-import fr.miage.collectivit.salesservice.model.PhysicalSaleTransaction;
-import fr.miage.collectivit.salesservice.repository.PhysicalSaleTransactionRepository;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.entity.PhysicalSaleTransaction;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.repository.PhysicalSaleTransactionRepository;
+import fr.miage.collectivit.salesservice.infrastructure.client.LoyaltyRateClient;
+import fr.miage.collectivit.salesservice.infrastructure.client.StoreClient;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.And;
 import io.cucumber.java.en.Given;
