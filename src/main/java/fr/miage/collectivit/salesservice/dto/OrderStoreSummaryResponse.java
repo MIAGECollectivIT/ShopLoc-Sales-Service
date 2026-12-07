@@ -2,6 +2,7 @@ package fr.miage.collectivit.salesservice.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -16,4 +17,19 @@ public record OrderStoreSummaryResponse(
     @Schema(description = "Subtotal for this store in euros", example = "4.50") BigDecimal subtotal,
     @Schema(description = "Number of items ordered for this store", example = "2")
         Integer itemCount,
-    @Schema(description = "Line items belonging to this store") List<OrderItemResponse> items) {}
+    @Schema(description = "Line items belonging to this store") List<OrderItemResponse> items,
+    @Schema(description = "Per-store pickup preparation status", example = "READY_FOR_PICKUP")
+        String pickupStatus,
+    @Schema(description = "Pickup deadline timestamp fixed by the merchant") Instant pickupDeadline,
+    @Schema(description = "Timestamp when the merchant validated preparation") Instant validatedAt,
+    @Schema(description = "Timestamp when the customer collected items") Instant pickedUpAt) {
+
+  public OrderStoreSummaryResponse(
+      UUID storeUid,
+      String storeName,
+      BigDecimal subtotal,
+      Integer itemCount,
+      List<OrderItemResponse> items) {
+    this(storeUid, storeName, subtotal, itemCount, items, null, null, null, null);
+  }
+}

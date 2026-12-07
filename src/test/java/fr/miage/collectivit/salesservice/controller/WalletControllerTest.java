@@ -78,12 +78,11 @@ class WalletControllerTest {
   }
 
   @Test
-  @DisplayName("GET /v1/sales/wallet?userId=invalid - 400 Bad Request when userId is not a UUID")
+  @DisplayName("GET /v1/sales/wallet/users/123 - 400 Bad Request when userId is not a UUID")
   void shouldReturn400WhenRequestedUserIdIsNotUuid() throws Exception {
     mockMvc
         .perform(
-            get("/v1/sales/wallet")
-                .param("userId", "123")
+            get("/v1/sales/wallet/users/123")
                 .requestAttr(JwtAuthInterceptor.ATTR_USER_ID, USER_ID)
                 .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.ADMIN.name())
                 .contentType(MediaType.APPLICATION_JSON))

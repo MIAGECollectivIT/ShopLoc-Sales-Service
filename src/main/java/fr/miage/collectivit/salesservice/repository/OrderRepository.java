@@ -49,4 +49,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
           + "WHERE o.customerId = :customerId AND i.storeUid IS NOT NULL "
           + "AND o.status IN ('PAID', 'DELIVERED', 'COMPLETED')")
   List<UUID> findSettledStoreUidsByCustomerId(@Param("customerId") String customerId);
+
+  @EntityGraph(attributePaths = GRAPH_ITEMS)
+  @Query(
+      "SELECT DISTINCT o FROM Order o JOIN o.items i "
+          + "WHERE i.storeUid = :storeUid "
+          + "AND o.status IN ('PAID', 'COMPLETED') "
+          + "ORDER BY o.createdAt DESC")
+  List<Order> findSettledOrdersByStoreUid(@Param("storeUid") UUID storeUid);
 }

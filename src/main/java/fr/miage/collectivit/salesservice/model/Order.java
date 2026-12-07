@@ -15,7 +15,9 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -30,6 +32,7 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
+@SuppressWarnings("PMD.TooManyFields")
 public class Order {
 
   @Id
@@ -53,6 +56,13 @@ public class Order {
 
   @Column(name = "total_amount", nullable = false, precision = 10, scale = 2)
   private BigDecimal totalAmount;
+
+  @Column(name = "discount_amount", nullable = false, precision = 10, scale = 2)
+  @Builder.Default
+  private BigDecimal discountAmount = BigDecimal.ZERO;
+
+  @Column(name = "applied_offers_json", columnDefinition = "TEXT")
+  private String appliedOffersJson;
 
   @Column(name = "total_points_cost", nullable = false)
   @Builder.Default
@@ -89,6 +99,19 @@ public class Order {
     item.setOrder(this);
   }
 
+  public Set<UUID> distinctStoreUids() {
+    if (this.items == null || this.items.isEmpty()) {
+      return Set.of();
+    }
+    Set<UUID> uids = new HashSet<>();
+    for (OrderItem item : this.items) {
+      if (item.getStoreUid() != null) {
+        uids.add(item.getStoreUid());
+      }
+    }
+    return uids;
+  }
+
   @PrePersist
   protected void onCreate() {
     Instant now = Instant.now();
@@ -106,6 +129,9 @@ public class Order {
     }
     if (this.status == null) {
       this.status = OrderStatus.PENDING_PAYMENT;
+    }
+    if (this.discountAmount == null) {
+      this.discountAmount = BigDecimal.ZERO;
     }
     if (this.totalPointsCost == null) {
       this.totalPointsCost = 0;

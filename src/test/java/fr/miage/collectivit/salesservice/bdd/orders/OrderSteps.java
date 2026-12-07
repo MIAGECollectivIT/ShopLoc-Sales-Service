@@ -99,6 +99,9 @@ public class OrderSteps extends AbstractScenario {
     mockStoreServer
         .expect(ExpectedCount.manyTimes(), requestTo(Matchers.containsString("/products/")))
         .andRespond(withSuccess("{\"price\":10.00}", MediaType.APPLICATION_JSON));
+    mockStoreServer
+        .expect(ExpectedCount.manyTimes(), requestTo(Matchers.containsString("/offers")))
+        .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
     storeClient.setRestClient(builder.build());
   }
 
@@ -176,6 +179,9 @@ public class OrderSteps extends AbstractScenario {
     mockStoreServer
         .expect(ExpectedCount.manyTimes(), requestTo(Matchers.containsString("/products/")))
         .andRespond(withSuccess("{\"price\":10.00}", MediaType.APPLICATION_JSON));
+    mockStoreServer
+        .expect(ExpectedCount.manyTimes(), requestTo(Matchers.containsString("/offers")))
+        .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
     storeClient.setRestClient(builder.build());
   }
 

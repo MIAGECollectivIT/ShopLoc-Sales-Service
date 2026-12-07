@@ -40,6 +40,7 @@ class OrderProcessingGiftTest {
   private OrderProcessingService service;
 
   private final UUID storeUid = UUID.randomUUID();
+  private final UUID productUid = UUID.randomUUID();
   private final UUID giftUid = UUID.randomUUID();
 
   @BeforeEach
@@ -55,7 +56,9 @@ class OrderProcessingGiftTest {
   }
 
   @Test
-  void createOrderWithZeroEuroGiftCreatesHoldAndZeroTotal() {
+  void createOrderWithZeroEuroGiftAndStoreProductCreatesHold() {
+    when(storeClient.getProductPrice(storeUid, productUid))
+        .thenReturn(java.util.Optional.of(new BigDecimal("10.00")));
     when(loyaltyHoldClient.createHold(any()))
         .thenReturn(
             new LoyaltyHoldClient.HoldResponse(
@@ -75,6 +78,14 @@ class OrderProcessingGiftTest {
                     new CreateOrderItemRequest(
                         storeUid,
                         "Boutique",
+                        productUid,
+                        "Pain",
+                        new BigDecimal("10.00"),
+                        1,
+                        OrderItemType.PRODUCT),
+                    new CreateOrderItemRequest(
+                        storeUid,
+                        "Boutique",
                         giftUid,
                         "Mug",
                         BigDecimal.ZERO,
@@ -85,11 +96,34 @@ class OrderProcessingGiftTest {
             "user-1",
             "client@test.fr");
 
-    assertThat(response.totalAmount()).isEqualByComparingTo("0.00");
+    assertThat(response.totalAmount()).isEqualByComparingTo("10.00");
     assertThat(response.totalPointsCost()).isEqualTo(150);
-    assertThat(response.items()).hasSize(1);
-    assertThat(response.items().get(0).itemType()).isEqualTo(OrderItemType.GIFT);
+    assertThat(response.items()).hasSize(2);
+    assertThat(response.items().get(1).itemType()).isEqualTo(OrderItemType.GIFT);
     verify(loyaltyHoldClient).createHold(any());
+  }
+
+  @Test
+  void createOrderRejectsGiftWithoutStoreProduct() {
+    assertThatThrownBy(
+            () ->
+                service.createOrder(
+                    new CreateOrderRequest(
+                        List.of(
+                            new CreateOrderItemRequest(
+                                storeUid,
+                                "Boutique",
+                                giftUid,
+                                "Mug",
+                                BigDecimal.ZERO,
+                                1,
+                                OrderItemType.GIFT)),
+                        null,
+                        "client@test.fr"),
+                    "user-1",
+                    "client@test.fr"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("requires at least one Click & Collect product from store");
   }
 
   @Test
