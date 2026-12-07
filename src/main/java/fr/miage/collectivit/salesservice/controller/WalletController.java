@@ -22,11 +22,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -44,7 +44,7 @@ public class WalletController {
 
   private final WalletService walletService;
 
-  @GetMapping
+  @GetMapping({"", "/users/{userId}"})
   @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
   @Operation(
       summary = "Consult digital wallet balance in real time (SLE-17)",
@@ -56,13 +56,13 @@ public class WalletController {
     @ApiResponse(responseCode = "403", description = "Forbidden")
   })
   public ResponseEntity<WalletResponse> getWallet(
-      @RequestParam(value = "userId", required = false) UUID requestedUserId,
+      @PathVariable(value = "userId", required = false) UUID requestedUserId,
       HttpServletRequest request) {
     String authenticatedUserId = resolveUserId(requestedUserId, request);
     return ResponseEntity.ok(walletService.getWallet(authenticatedUserId));
   }
 
-  @PostMapping("/reload")
+  @PostMapping({"/reload", "/users/{userId}/reload"})
   @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
   @Operation(
       summary = "Reload wallet online by credit card (SLE-15)",
@@ -80,7 +80,7 @@ public class WalletController {
   public ResponseEntity<WalletResponse> reloadWallet(
       @Valid @RequestBody WalletReloadRequest reloadRequest,
       @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyHeader,
-      @RequestParam(value = "userId", required = false) UUID requestedUserId,
+      @PathVariable(value = "userId", required = false) UUID requestedUserId,
       HttpServletRequest request) {
     String authenticatedUserId = resolveUserId(requestedUserId, request);
     String idempotencyKey =
@@ -91,7 +91,7 @@ public class WalletController {
         walletService.reload(authenticatedUserId, reloadRequest, idempotencyKey));
   }
 
-  @GetMapping("/transactions")
+  @GetMapping({"/transactions", "/users/{userId}/transactions"})
   @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
   @Operation(
       summary = "Consult transaction history in real time (SLE-18)",
@@ -103,13 +103,13 @@ public class WalletController {
     @ApiResponse(responseCode = "403", description = "Forbidden")
   })
   public ResponseEntity<List<WalletTransactionResponse>> getTransactions(
-      @RequestParam(value = "userId", required = false) UUID requestedUserId,
+      @PathVariable(value = "userId", required = false) UUID requestedUserId,
       HttpServletRequest request) {
     String authenticatedUserId = resolveUserId(requestedUserId, request);
     return ResponseEntity.ok(walletService.getTransactions(authenticatedUserId));
   }
 
-  @GetMapping("/transactions/page")
+  @GetMapping({"/transactions/page", "/users/{userId}/transactions/page"})
   @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
   @Operation(
       summary = "Consult paginated transaction history in real time (SLE-18)",
@@ -123,14 +123,14 @@ public class WalletController {
     @ApiResponse(responseCode = "403", description = "Forbidden")
   })
   public ResponseEntity<PageResponse<WalletTransactionResponse>> getTransactionsPage(
-      @RequestParam(value = "userId", required = false) UUID requestedUserId,
+      @PathVariable(value = "userId", required = false) UUID requestedUserId,
       Pageable pageable,
       HttpServletRequest request) {
     String authenticatedUserId = resolveUserId(requestedUserId, request);
     return ResponseEntity.ok(walletService.getTransactions(authenticatedUserId, pageable));
   }
 
-  @PostMapping("/debit")
+  @PostMapping({"/debit", "/users/{userId}/debit"})
   @RequiresRole({UserRole.CLIENT, UserRole.MERCHANT, UserRole.ADMIN})
   @Operation(
       summary = "Debit wallet for a purchase (SLE-18)",
@@ -144,7 +144,7 @@ public class WalletController {
   })
   public ResponseEntity<WalletResponse> debitWallet(
       @Valid @RequestBody WalletDebitRequest debitRequest,
-      @RequestParam(value = "userId", required = false) UUID requestedUserId,
+      @PathVariable(value = "userId", required = false) UUID requestedUserId,
       HttpServletRequest request) {
     String authenticatedUserId = resolveUserId(requestedUserId, request);
     return ResponseEntity.ok(walletService.debit(authenticatedUserId, debitRequest));

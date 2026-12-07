@@ -260,14 +260,12 @@ class SalesSecurityIntegrationTest {
   }
 
   @Test
-  @DisplayName("GET /v1/sales/wallet?userId=not-a-uuid -> should return 400 Bad Request")
+  @DisplayName("GET /v1/sales/wallet/users/not-a-uuid -> should return 400 Bad Request")
   void shouldReturn400WhenWalletUserIdIsNotUuid() throws Exception {
     String token = generateTestToken("ADMIN", "admin@shoploc.fr", UUID.randomUUID().toString());
     mockMvc
         .perform(
-            get("/v1/sales/wallet")
-                .param("userId", "not-a-uuid")
-                .header("Authorization", "Bearer " + token))
+            get("/v1/sales/wallet/users/not-a-uuid").header("Authorization", "Bearer " + token))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.status").value(400));
   }
