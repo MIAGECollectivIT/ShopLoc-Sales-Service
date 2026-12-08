@@ -11,6 +11,8 @@ public interface ManageMerchantPickupUseCase {
 
   List<MerchantStoreOrder> getStoreOrders(UUID storeUid, String statusFilter);
 
+  MerchantStoreOrder lookupStoreOrderByPickupCode(UUID storeUid, String pickupCode);
+
   MerchantStoreOrder validateStoreOrderReady(
       UUID storeUid, String orderIdentifier, Instant pickupDeadline);
 

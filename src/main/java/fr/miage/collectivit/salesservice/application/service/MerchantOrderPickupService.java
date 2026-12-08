@@ -6,6 +6,7 @@ import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderItem;
 import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
 import fr.miage.collectivit.salesservice.domain.model.OrderStorePickup;
+import fr.miage.collectivit.salesservice.domain.model.StorePickupStatus;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageMerchantPickupUseCase;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrderNotificationsUseCase;
 import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
@@ -18,6 +19,7 @@ import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -120,6 +122,34 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
     Map<Long, OrderStorePickup> pickupByOrderId = loadPickupsMap(orders, storeUid);
     return MerchantStoreOrderMapper.toSortedMerchantResponses(
         orders, storeUid, pickupByOrderId, statusFilter);
+  }
+
+  @Override
+  public MerchantStoreOrder lookupStoreOrderByPickupCode(UUID storeUid, String pickupCode) {
+    if (storeUid == null) {
+      throw new IllegalArgumentException("L'identifiant du commerce est obligatoire.");
+    }
+    if (pickupCode == null || pickupCode.isBlank()) {
+      throw new IllegalArgumentException("Le code de retrait est obligatoire.");
+    }
+    String normalizedCode = pickupCode.trim().toUpperCase(Locale.ROOT);
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(() -> doLookupByPickupCode(storeUid, normalizedCode))
+        : doLookupByPickupCode(storeUid, normalizedCode);
+  }
+
+  private MerchantStoreOrder doLookupByPickupCode(UUID storeUid, String normalizedCode) {
+    OrderStorePickup pickup =
+        orderStorePickupPort
+            .findByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+                storeUid, normalizedCode, StorePickupStatus.READY_FOR_PICKUP)
+            .orElseThrow(
+                () ->
+                    new OrderNotFoundException(
+                        "Aucune commande prête à retirer trouvée pour le code "
+                            + normalizedCode
+                            + "."));
+    return MerchantStoreOrderMapper.toMerchantResponse(pickup.getOrder(), storeUid, pickup);
   }
 
   @Override

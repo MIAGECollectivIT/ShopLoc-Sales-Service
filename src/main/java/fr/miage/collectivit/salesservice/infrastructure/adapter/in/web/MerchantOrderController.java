@@ -50,6 +50,22 @@ public class MerchantOrderController {
             .toList());
   }
 
+  @GetMapping("/lookup")
+  @RequiresRole({UserRole.MERCHANT, UserRole.ADMIN})
+  @Operation(
+      summary = "Lookup a ready Click & Collect order by pickup code or QR code",
+      description =
+          "Finds the READY_FOR_PICKUP order for the specified store matching the customer's 6-character pickup code.")
+  public ResponseEntity<MerchantStoreOrderResponse> lookupStoreOrderByPickupCode(
+      @PathVariable UUID storeUid,
+      @RequestParam("pickupCode") String pickupCode,
+      HttpServletRequest request) {
+    verifyMerchantOwnsStore(storeUid, request);
+    return ResponseEntity.ok(
+        MerchantStoreOrderResponse.fromDomain(
+            merchantOrderPickupService.lookupStoreOrderByPickupCode(storeUid, pickupCode)));
+  }
+
   @PatchMapping("/{reference}/ready")
   @RequiresRole({UserRole.MERCHANT, UserRole.ADMIN})
   @Operation(

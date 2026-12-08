@@ -119,6 +119,25 @@ class MerchantOrderControllerTest {
 
   @Test
   @DisplayName(
+      "GET /v1/sales/stores/{storeUid}/orders/lookup should return matching order for pickupCode")
+  void shouldLookupStoreOrderByPickupCode() throws Exception {
+    Instant deadline = Instant.now().plus(2, ChronoUnit.HOURS);
+    when(merchantOrderPickupService.lookupStoreOrderByPickupCode(STORE_UID, "AB12CD"))
+        .thenReturn(sampleMerchantOrder("READY_FOR_PICKUP", deadline));
+
+    mockMvc
+        .perform(
+            get("/v1/sales/stores/{storeUid}/orders/lookup", STORE_UID)
+                .param("pickupCode", "AB12CD")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.MERCHANT.name())
+                .requestAttr(JwtAuthInterceptor.ATTR_RAW_TOKEN, "tok-merchant"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.orderReference").value("CMD-CC-20261207-1000"))
+        .andExpect(jsonPath("$.pickupStatus").value("READY_FOR_PICKUP"));
+  }
+
+  @Test
+  @DisplayName(
       "PATCH /v1/sales/stores/{storeUid}/orders/{reference}/ready should validate pickup deadline and return 200 OK")
   void shouldValidateOrderReadyWithPickupDeadline() throws Exception {
     Instant deadline = Instant.now().plus(3, ChronoUnit.HOURS);

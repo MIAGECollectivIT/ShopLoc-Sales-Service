@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import fr.miage.collectivit.salesservice.application.service.MerchantOrderPickupService;
+import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
 import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderItem;
 import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
@@ -370,5 +371,46 @@ class MerchantOrderPickupServiceTest {
             () -> service.markStoreOrderPickedUp(STORE_A, "CMD-CC-20261207-BADCODE", "   "))
         .isInstanceOf(IllegalArgumentException.class);
     verify(orderStorePickupRepository, never()).save(any());
+  }
+
+  @Test
+  @DisplayName(
+      "lookupStoreOrderByPickupCode should return matching READY_FOR_PICKUP order for store")
+  void shouldLookupStoreOrderByPickupCode() {
+    Order order = buildMultiStorePaidOrder("CMD-CC-20261207-LOOKUP");
+    OrderStorePickup pickupA =
+        OrderStorePickup.builder()
+            .id(11L)
+            .uid(UUID.randomUUID())
+            .order(order)
+            .storeUid(STORE_A)
+            .storeName("Boulangerie du Centre")
+            .status(StorePickupStatus.READY_FOR_PICKUP)
+            .pickupDeadline(Instant.now().plus(2, ChronoUnit.HOURS))
+            .pickupCode("LK88AZ")
+            .validatedAt(Instant.now().minus(10, ChronoUnit.MINUTES))
+            .build();
+
+    when(orderStorePickupRepository.findByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+            STORE_A, "LK88AZ", StorePickupStatus.READY_FOR_PICKUP))
+        .thenReturn(Optional.of(pickupA));
+
+    MerchantStoreOrder res = service.lookupStoreOrderByPickupCode(STORE_A, " lk88az ");
+
+    assertThat(res.orderReference()).isEqualTo("CMD-CC-20261207-LOOKUP");
+    assertThat(res.storeUid()).isEqualTo(STORE_A);
+    assertThat(res.pickupStatus()).isEqualTo(StorePickupStatus.READY_FOR_PICKUP.name());
+  }
+
+  @Test
+  @DisplayName(
+      "lookupStoreOrderByPickupCode should throw OrderNotFoundException when no ready pickup matches code")
+  void shouldThrowOrderNotFoundWhenLookupCodeUnknown() {
+    when(orderStorePickupRepository.findByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+            STORE_A, "NOPE99", StorePickupStatus.READY_FOR_PICKUP))
+        .thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.lookupStoreOrderByPickupCode(STORE_A, "NOPE99"))
+        .isInstanceOf(OrderNotFoundException.class);
   }
 }

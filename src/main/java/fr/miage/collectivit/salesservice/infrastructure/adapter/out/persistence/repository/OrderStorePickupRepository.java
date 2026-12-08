@@ -1,5 +1,6 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.repository;
 
+import fr.miage.collectivit.salesservice.domain.model.StorePickupStatus;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.entity.OrderStorePickup;
 import java.util.Collection;
 import java.util.List;
@@ -18,4 +19,7 @@ public interface OrderStorePickupRepository extends JpaRepository<OrderStorePick
   List<OrderStorePickup> findByOrderIdIn(Collection<Long> orderIds);
 
   List<OrderStorePickup> findByOrderIdInAndStoreUid(Collection<Long> orderIds, UUID storeUid);
+
+  Optional<OrderStorePickup> findByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+      UUID storeUid, String pickupCode, StorePickupStatus status);
 }
