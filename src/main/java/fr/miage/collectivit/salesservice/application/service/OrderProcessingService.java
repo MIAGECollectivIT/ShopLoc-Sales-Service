@@ -847,6 +847,7 @@ public class OrderProcessingService implements ManageOrdersUseCase {
               storeItems,
               pickupStatus,
               pickup != null ? pickup.getPickupDeadline() : null,
+              pickup != null ? pickup.getPickupCode() : null,
               pickup != null ? pickup.getValidatedAt() : null,
               pickedUpAt));
     }

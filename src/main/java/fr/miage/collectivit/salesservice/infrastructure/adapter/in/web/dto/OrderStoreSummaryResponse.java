@@ -21,6 +21,10 @@ public record OrderStoreSummaryResponse(
     @Schema(description = "Per-store pickup preparation status", example = "READY_FOR_PICKUP")
         String pickupStatus,
     @Schema(description = "Pickup deadline timestamp fixed by the merchant") Instant pickupDeadline,
+    @Schema(
+            description = "6-character pickup validation code for customer presentation",
+            example = "AB12CD")
+        String pickupCode,
     @Schema(description = "Timestamp when the merchant validated preparation") Instant validatedAt,
     @Schema(description = "Timestamp when the customer collected items") Instant pickedUpAt) {
 
@@ -30,6 +34,6 @@ public record OrderStoreSummaryResponse(
       BigDecimal subtotal,
       Integer itemCount,
       List<OrderItemResponse> items) {
-    this(storeUid, storeName, subtotal, itemCount, items, null, null, null, null);
+    this(storeUid, storeName, subtotal, itemCount, items, null, null, null, null, null);
   }
 }

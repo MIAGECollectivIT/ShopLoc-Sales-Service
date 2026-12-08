@@ -200,17 +200,19 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
   }
 
   @Override
-  public MerchantStoreOrder markStoreOrderPickedUp(UUID storeUid, String orderIdentifier) {
+  public MerchantStoreOrder markStoreOrderPickedUp(
+      UUID storeUid, String orderIdentifier, String pickupCode) {
     if (storeUid == null) {
       throw new IllegalArgumentException("L'identifiant du commerce est obligatoire.");
     }
     return transactionPort != null
         ? transactionPort.executeInTransaction(
-            () -> doMarkStoreOrderPickedUp(storeUid, orderIdentifier))
-        : doMarkStoreOrderPickedUp(storeUid, orderIdentifier);
+            () -> doMarkStoreOrderPickedUp(storeUid, orderIdentifier, pickupCode))
+        : doMarkStoreOrderPickedUp(storeUid, orderIdentifier, pickupCode);
   }
 
-  private MerchantStoreOrder doMarkStoreOrderPickedUp(UUID storeUid, String orderIdentifier) {
+  private MerchantStoreOrder doMarkStoreOrderPickedUp(
+      UUID storeUid, String orderIdentifier, String pickupCode) {
     Order order = resolvePaidOrder(orderIdentifier, true);
     requireStoreItems(order, storeUid);
 
@@ -224,6 +226,7 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
 
     Instant now = Instant.now();
     if (!pickup.isPickedUp()) {
+      pickup.verifyPickupCode(pickupCode);
       pickup.markPickedUp(now);
       pickup = orderStorePickupPort.save(pickup);
     }

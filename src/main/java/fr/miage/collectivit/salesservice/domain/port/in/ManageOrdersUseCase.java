@@ -146,8 +146,33 @@ public interface ManageOrdersUseCase {
       List<OrderItemDetails> items,
       String pickupStatus,
       Instant pickupDeadline,
+      String pickupCode,
       Instant validatedAt,
-      Instant pickedUpAt) {}
+      Instant pickedUpAt) {
+
+    public OrderStoreSummary(
+        UUID storeUid,
+        String storeName,
+        BigDecimal subtotal,
+        int itemCount,
+        List<OrderItemDetails> items,
+        String pickupStatus,
+        Instant pickupDeadline,
+        Instant validatedAt,
+        Instant pickedUpAt) {
+      this(
+          storeUid,
+          storeName,
+          subtotal,
+          itemCount,
+          items,
+          pickupStatus,
+          pickupDeadline,
+          null,
+          validatedAt,
+          pickedUpAt);
+    }
+  }
 
   record OrderItemDetails(
       UUID uid,

@@ -21,6 +21,7 @@ import fr.miage.collectivit.salesservice.domain.port.in.ManageOrderNotifications
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.GlobalExceptionHandler;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.MerchantOrderController;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.OrderNotificationController;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.ConfirmStoreOrderPickupRequest;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.ValidateStoreOrderPickupRequest;
 import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
 import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
@@ -162,10 +163,13 @@ class MerchantOrderControllerTest {
 
   @Test
   @DisplayName(
-      "PATCH /v1/sales/stores/{storeUid}/orders/{reference}/pickup should mark order picked up for ADMIN")
+      "PATCH /v1/sales/stores/{storeUid}/orders/{reference}/pickup should mark order picked up for ADMIN with valid code")
   void shouldMarkOrderPickedUpForAdmin() throws Exception {
-    when(merchantOrderPickupService.markStoreOrderPickedUp(STORE_UID, "CMD-CC-20261207-1000"))
+    when(merchantOrderPickupService.markStoreOrderPickedUp(
+            STORE_UID, "CMD-CC-20261207-1000", "AB12CD"))
         .thenReturn(sampleMerchantOrder("PICKED_UP", Instant.now().plus(1, ChronoUnit.HOURS)));
+
+    ConfirmStoreOrderPickupRequest req = new ConfirmStoreOrderPickupRequest("AB12CD");
 
     mockMvc
         .perform(
@@ -173,9 +177,29 @@ class MerchantOrderControllerTest {
                     "/v1/sales/stores/{storeUid}/orders/{reference}/pickup",
                     STORE_UID,
                     "CMD-CC-20261207-1000")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(req))
                 .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.ADMIN.name()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.pickupStatus").value("PICKED_UP"));
+  }
+
+  @Test
+  @DisplayName(
+      "PATCH /v1/sales/stores/{storeUid}/orders/{reference}/pickup should return 400 Bad Request when pickupCode is blank")
+  void shouldReturn400WhenPickupCodeMissing() throws Exception {
+    mockMvc
+        .perform(
+            patch(
+                    "/v1/sales/stores/{storeUid}/orders/{reference}/pickup",
+                    STORE_UID,
+                    "CMD-CC-20261207-1000")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"pickupCode\":\"\"}")
+                .requestAttr(JwtAuthInterceptor.ATTR_USER_ROLE, UserRole.MERCHANT.name())
+                .requestAttr(JwtAuthInterceptor.ATTR_RAW_TOKEN, "tok-merchant"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("Validation Failed"));
   }
 
   @Test

@@ -197,6 +197,7 @@ public record OrderResponse(
                                 : s.items().stream().map(OrderResponse::mapItem).toList(),
                             s.pickupStatus(),
                             s.pickupDeadline(),
+                            s.pickupCode(),
                             s.validatedAt(),
                             s.pickedUpAt()))
                 .toList();

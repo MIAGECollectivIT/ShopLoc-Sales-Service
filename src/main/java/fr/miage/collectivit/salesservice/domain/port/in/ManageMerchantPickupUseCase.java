@@ -14,7 +14,8 @@ public interface ManageMerchantPickupUseCase {
   MerchantStoreOrder validateStoreOrderReady(
       UUID storeUid, String orderIdentifier, Instant pickupDeadline);
 
-  MerchantStoreOrder markStoreOrderPickedUp(UUID storeUid, String orderIdentifier);
+  MerchantStoreOrder markStoreOrderPickedUp(
+      UUID storeUid, String orderIdentifier, String pickupCode);
 
   void verifyMerchantOwnsStore(UUID storeUid, String callerRole, String rawBearerToken);
 
