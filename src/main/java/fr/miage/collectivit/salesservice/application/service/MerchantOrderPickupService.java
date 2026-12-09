@@ -42,6 +42,8 @@ import lombok.extern.slf4j.Slf4j;
 public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
 
   private static final String ROLE_ADMIN = "ADMIN";
+  private static final String STORE_ID_REQUIRED_MESSAGE =
+      "L'identifiant du commerce est obligatoire.";
 
   private final OrderPersistencePort orderPort;
   private final OrderStorePickupPersistencePort orderStorePickupPort;
@@ -107,7 +109,7 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
   @Override
   public List<MerchantStoreOrder> getStoreOrders(UUID storeUid, String statusFilter) {
     if (storeUid == null) {
-      throw new IllegalArgumentException("L'identifiant du commerce est obligatoire.");
+      throw new IllegalArgumentException(STORE_ID_REQUIRED_MESSAGE);
     }
     return transactionPort != null
         ? transactionPort.executeReadOnly(() -> doGetStoreOrders(storeUid, statusFilter))
@@ -127,7 +129,7 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
   @Override
   public MerchantStoreOrder lookupStoreOrderByPickupCode(UUID storeUid, String pickupCode) {
     if (storeUid == null) {
-      throw new IllegalArgumentException("L'identifiant du commerce est obligatoire.");
+      throw new IllegalArgumentException(STORE_ID_REQUIRED_MESSAGE);
     }
     if (pickupCode == null || pickupCode.isBlank()) {
       throw new IllegalArgumentException("Le code de retrait est obligatoire.");
@@ -248,7 +250,7 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
   public MerchantStoreOrder markStoreOrderPickedUp(
       UUID storeUid, String orderIdentifier, String pickupCode) {
     if (storeUid == null) {
-      throw new IllegalArgumentException("L'identifiant du commerce est obligatoire.");
+      throw new IllegalArgumentException(STORE_ID_REQUIRED_MESSAGE);
     }
     return transactionPort != null
         ? transactionPort.executeInTransaction(
@@ -282,7 +284,7 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
 
   private static void validateReadyInputs(UUID storeUid, Instant pickupDeadline, Instant now) {
     if (storeUid == null) {
-      throw new IllegalArgumentException("L'identifiant du commerce est obligatoire.");
+      throw new IllegalArgumentException(STORE_ID_REQUIRED_MESSAGE);
     }
     if (pickupDeadline == null) {
       throw new IllegalArgumentException("La date et l'heure limite de retrait sont obligatoires.");

@@ -279,9 +279,7 @@ public class ReceiptPdfService {
     storeHeaderCell.setPadding(6);
     storeTable.addCell(storeHeaderCell);
 
-    if (storeSummary.pickupCode() != null && !storeSummary.pickupCode().isBlank()) {
-      addStorePickupQrRow(storeTable, storeSummary.pickupCode().trim().toUpperCase(Locale.ROOT));
-    }
+    addStorePickupQrRowIfPresent(storeTable, storeSummary.pickupCode());
 
     addTableHeaderCell(storeTable, "Article", tableHeaderFont);
     addTableHeaderCell(storeTable, "Quantité", tableHeaderFont);
@@ -311,6 +309,12 @@ public class ReceiptPdfService {
     storeTable.addCell(subtotalVal);
 
     document.add(storeTable);
+  }
+
+  private void addStorePickupQrRowIfPresent(PdfPTable storeTable, String pickupCode) {
+    if (pickupCode != null && !pickupCode.isBlank()) {
+      addStorePickupQrRow(storeTable, pickupCode.trim().toUpperCase(Locale.ROOT));
+    }
   }
 
   private void addStorePickupQrRow(PdfPTable storeTable, String pickupCode) {
