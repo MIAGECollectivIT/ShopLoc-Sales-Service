@@ -123,6 +123,7 @@ class MerchantOrderPickupServiceTest {
     assertThat(results).hasSize(1);
     MerchantStoreOrder dto = results.get(0);
     assertThat(dto.orderReference()).isEqualTo("CMD-CC-20261207-0001");
+    assertThat(dto.customerEmail()).isEqualTo("citoyen@lille.fr");
     assertThat(dto.storeUid()).isEqualTo(STORE_A);
     assertThat(dto.storeName()).isEqualTo("Boulangerie du Centre");
     assertThat(dto.pickupStatus()).isEqualTo(StorePickupStatus.PENDING_PREPARATION.name());

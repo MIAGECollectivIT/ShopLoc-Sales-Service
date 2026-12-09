@@ -73,6 +73,7 @@ class MerchantOrderControllerTest {
         STORE_UID,
         "Boulangerie du Centre",
         "ABC1234",
+        "pierre.dufour@shop-loc.fr",
         "PAID",
         pickupStatus,
         new BigDecimal("4.50"),
@@ -98,6 +99,7 @@ class MerchantOrderControllerTest {
                 .requestAttr(JwtAuthInterceptor.ATTR_RAW_TOKEN, "tok-merchant"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].orderReference").value("CMD-CC-20261207-1000"))
+        .andExpect(jsonPath("$[0].customerEmail").value("pierre.dufour@shop-loc.fr"))
         .andExpect(jsonPath("$[0].pickupStatus").value("PENDING_PREPARATION"));
   }
 

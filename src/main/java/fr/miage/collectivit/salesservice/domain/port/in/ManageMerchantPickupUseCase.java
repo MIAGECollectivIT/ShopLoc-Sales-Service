@@ -28,6 +28,7 @@ public interface ManageMerchantPickupUseCase {
       UUID storeUid,
       String storeName,
       String clientCode,
+      String customerEmail,
       String orderStatus,
       String pickupStatus,
       BigDecimal storeSubtotal,

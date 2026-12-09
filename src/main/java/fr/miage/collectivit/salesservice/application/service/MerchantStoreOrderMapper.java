@@ -87,6 +87,7 @@ public final class MerchantStoreOrderMapper {
         storeUid,
         storeName,
         order.getClientCode(),
+        order.getCustomerEmail(),
         order.getStatus().name(),
         effectivePickupStatus,
         subtotal.amount(),
