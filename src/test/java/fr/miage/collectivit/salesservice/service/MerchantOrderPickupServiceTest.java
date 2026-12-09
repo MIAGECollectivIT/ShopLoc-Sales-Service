@@ -3,6 +3,8 @@ package fr.miage.collectivit.salesservice.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -144,6 +146,9 @@ class MerchantOrderPickupServiceTest {
         .thenReturn(Optional.of(order));
     when(orderStorePickupRepository.findByOrderIdAndStoreUid(42L, STORE_A))
         .thenReturn(Optional.empty());
+    when(orderStorePickupRepository.existsByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+            eq(STORE_A), anyString(), eq(StorePickupStatus.READY_FOR_PICKUP)))
+        .thenReturn(true, false);
     when(orderStorePickupRepository.save(any(OrderStorePickup.class)))
         .thenAnswer(inv -> inv.getArgument(0));
 

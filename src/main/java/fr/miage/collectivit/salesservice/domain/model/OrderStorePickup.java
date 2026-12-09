@@ -74,7 +74,7 @@ public class OrderStorePickup {
     }
   }
 
-  private static String generatePickupCode() {
+  public static String generatePickupCode() {
     StringBuilder builder = new StringBuilder(PICKUP_CODE_LENGTH);
     for (int i = 0; i < PICKUP_CODE_LENGTH; i++) {
       builder.append(PICKUP_CODE_CHARS.charAt(SECURE_RANDOM.nextInt(PICKUP_CODE_CHARS.length())));

@@ -186,6 +186,9 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
                     .storeUid(storeUid)
                     .createdAt(now)
                     .build());
+    if (pickup.getPickupCode() == null || pickup.getPickupCode().isBlank()) {
+      pickup.setPickupCode(generateUniquePickupCode(storeUid));
+    }
     pickup.markReady(storeName, pickupDeadline, now);
 
     OrderStorePickup savedPickup = orderStorePickupPort.save(pickup);
@@ -213,6 +216,18 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
             isDeadlineUpdate));
 
     return response;
+  }
+
+  private String generateUniquePickupCode(UUID storeUid) {
+    for (int attempt = 0; attempt < 20; attempt++) {
+      String candidate = OrderStorePickup.generatePickupCode();
+      if (!orderStorePickupPort.existsByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+          storeUid, candidate, StorePickupStatus.READY_FOR_PICKUP)) {
+        return candidate;
+      }
+    }
+    throw new IllegalStateException(
+        "Impossible de générer un code de retrait unique pour ce commerce.");
   }
 
   private static ReadyItem toReadyItem(StoreOrderItem item) {

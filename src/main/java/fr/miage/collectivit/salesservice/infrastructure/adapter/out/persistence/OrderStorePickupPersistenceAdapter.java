@@ -71,4 +71,11 @@ public class OrderStorePickupPersistenceAdapter implements OrderStorePickupPersi
         .findByStoreUidAndPickupCodeIgnoreCaseAndStatus(storeUid, pickupCode, status)
         .map(mapper::toDomainPickup);
   }
+
+  @Override
+  public boolean existsByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+      UUID storeUid, String pickupCode, StorePickupStatus status) {
+    return pickupRepository.existsByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+        storeUid, pickupCode, status);
+  }
 }

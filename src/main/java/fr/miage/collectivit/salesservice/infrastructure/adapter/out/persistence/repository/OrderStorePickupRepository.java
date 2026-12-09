@@ -22,4 +22,7 @@ public interface OrderStorePickupRepository extends JpaRepository<OrderStorePick
 
   Optional<OrderStorePickup> findByStoreUidAndPickupCodeIgnoreCaseAndStatus(
       UUID storeUid, String pickupCode, StorePickupStatus status);
+
+  boolean existsByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+      UUID storeUid, String pickupCode, StorePickupStatus status);
 }

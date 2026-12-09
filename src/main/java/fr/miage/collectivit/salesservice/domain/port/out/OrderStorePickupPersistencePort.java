@@ -21,4 +21,7 @@ public interface OrderStorePickupPersistencePort {
 
   Optional<OrderStorePickup> findByStoreUidAndPickupCodeIgnoreCaseAndStatus(
       UUID storeUid, String pickupCode, StorePickupStatus status);
+
+  boolean existsByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+      UUID storeUid, String pickupCode, StorePickupStatus status);
 }
