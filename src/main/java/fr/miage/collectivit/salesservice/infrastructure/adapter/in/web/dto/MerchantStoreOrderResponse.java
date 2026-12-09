@@ -18,6 +18,8 @@ public record MerchantStoreOrderResponse(
     @Schema(description = "Store public UUID") UUID storeUid,
     @Schema(description = "Store display name") String storeName,
     @Schema(description = "Customer 7-char loyalty code", example = "ABC1234") String clientCode,
+    @Schema(description = "Customer email address", example = "pierre.dufour@shop-loc.fr")
+        String customerEmail,
     @Schema(description = "Global order payment status", example = "PAID") String orderStatus,
     @Schema(description = "Per-store preparation/pickup status", example = "PENDING_PREPARATION")
         String pickupStatus,
@@ -57,6 +59,7 @@ public record MerchantStoreOrderResponse(
         domain.storeUid(),
         domain.storeName(),
         domain.clientCode(),
+        domain.customerEmail(),
         domain.orderStatus(),
         domain.pickupStatus(),
         domain.storeSubtotal(),

@@ -55,6 +55,9 @@ public class OrderStorePickup {
   @Column(name = "pickup_deadline")
   private Instant pickupDeadline;
 
+  @Column(name = "pickup_code", length = 16)
+  private String pickupCode;
+
   @Column(name = "validated_at")
   private Instant validatedAt;
 

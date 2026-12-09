@@ -1,6 +1,7 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
 import fr.miage.collectivit.salesservice.domain.port.in.ManageMerchantPickupUseCase;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.ConfirmStoreOrderPickupRequest;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.MerchantStoreOrderResponse;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.ValidateStoreOrderPickupRequest;
 import fr.miage.collectivit.salesservice.infrastructure.security.JwtAuthInterceptor;
@@ -49,6 +50,22 @@ public class MerchantOrderController {
             .toList());
   }
 
+  @GetMapping("/lookup")
+  @RequiresRole({UserRole.MERCHANT, UserRole.ADMIN})
+  @Operation(
+      summary = "Lookup a ready Click & Collect order by pickup code or QR code",
+      description =
+          "Finds the READY_FOR_PICKUP order for the specified store matching the customer's 6-character pickup code.")
+  public ResponseEntity<MerchantStoreOrderResponse> lookupStoreOrderByPickupCode(
+      @PathVariable UUID storeUid,
+      @RequestParam("pickupCode") String pickupCode,
+      HttpServletRequest request) {
+    verifyMerchantOwnsStore(storeUid, request);
+    return ResponseEntity.ok(
+        MerchantStoreOrderResponse.fromDomain(
+            merchantOrderPickupService.lookupStoreOrderByPickupCode(storeUid, pickupCode)));
+  }
+
   @PatchMapping("/{reference}/ready")
   @RequiresRole({UserRole.MERCHANT, UserRole.ADMIN})
   @Operation(
@@ -74,11 +91,15 @@ public class MerchantOrderController {
       description =
           "Marks the store portion as PICKED_UP and automatically transitions the global order to COMPLETED once all stores are picked up.")
   public ResponseEntity<MerchantStoreOrderResponse> markStoreOrderPickedUp(
-      @PathVariable UUID storeUid, @PathVariable String reference, HttpServletRequest request) {
+      @PathVariable UUID storeUid,
+      @PathVariable String reference,
+      @Valid @RequestBody ConfirmStoreOrderPickupRequest requestDto,
+      HttpServletRequest request) {
     verifyMerchantOwnsStore(storeUid, request);
     return ResponseEntity.ok(
         MerchantStoreOrderResponse.fromDomain(
-            merchantOrderPickupService.markStoreOrderPickedUp(storeUid, reference)));
+            merchantOrderPickupService.markStoreOrderPickedUp(
+                storeUid, reference, requestDto.pickupCode())));
   }
 
   private void verifyMerchantOwnsStore(UUID storeUid, HttpServletRequest request) {

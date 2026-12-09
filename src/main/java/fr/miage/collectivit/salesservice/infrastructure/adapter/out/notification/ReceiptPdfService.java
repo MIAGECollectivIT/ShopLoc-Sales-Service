@@ -254,7 +254,7 @@ public class ReceiptPdfService {
     storeTable.setWidthPercentage(100);
     storeTable.setWidths(new float[] {4.5f, 1.5f, 2f, 2f});
     storeTable.setSpacingAfter(10);
-    storeTable.setHeaderRows(2);
+    storeTable.setHeaderRows(1);
 
     String safeStoreName =
         (storeSummary.storeName() != null && !storeSummary.storeName().isBlank())
@@ -264,13 +264,22 @@ public class ReceiptPdfService {
         storeSummary.pickupDeadline() != null
             ? "  —  RETRAIT AVANT LE : " + DATE_FORMATTER.format(storeSummary.pickupDeadline())
             : "";
+    String pickupCodeSuffix =
+        (storeSummary.pickupCode() != null && !storeSummary.pickupCode().isBlank())
+            ? "  |  CODE DE RETRAIT : " + storeSummary.pickupCode().trim().toUpperCase(Locale.ROOT)
+            : "";
     String storeLabel =
-        "COMMERCE PARTENAIRE : " + safeStoreName.toUpperCase(Locale.FRENCH) + deadlineSuffix;
+        "COMMERCE PARTENAIRE : "
+            + safeStoreName.toUpperCase(Locale.FRENCH)
+            + deadlineSuffix
+            + pickupCodeSuffix;
     PdfPCell storeHeaderCell = new PdfPCell(new Phrase(storeLabel, storeTitleFont));
     storeHeaderCell.setColspan(4);
     storeHeaderCell.setBackgroundColor(STORE_HEADER_BG);
     storeHeaderCell.setPadding(6);
     storeTable.addCell(storeHeaderCell);
+
+    addStorePickupQrRowIfPresent(storeTable, storeSummary.pickupCode());
 
     addTableHeaderCell(storeTable, "Article", tableHeaderFont);
     addTableHeaderCell(storeTable, "Quantité", tableHeaderFont);
@@ -300,6 +309,45 @@ public class ReceiptPdfService {
     storeTable.addCell(subtotalVal);
 
     document.add(storeTable);
+  }
+
+  private void addStorePickupQrRowIfPresent(PdfPTable storeTable, String pickupCode) {
+    if (pickupCode != null && !pickupCode.isBlank()) {
+      addStorePickupQrRow(storeTable, pickupCode.trim().toUpperCase(Locale.ROOT));
+    }
+  }
+
+  private void addStorePickupQrRow(PdfPTable storeTable, String pickupCode) {
+    PdfPCell labelCell = new PdfPCell();
+    labelCell.setColspan(3);
+    labelCell.setBackgroundColor(new Color(248, 250, 252));
+    labelCell.setPadding(6);
+    labelCell.setVerticalAlignment(Element.ALIGN_MIDDLE);
+    Font labelFont = FontFactory.getFont(FontFactory.HELVETICA, 8.5f, TEXT_MUTED);
+    Font codeFont = FontFactory.getFont(FontFactory.COURIER_BOLD, 11f, PRIMARY_COLOR);
+    Paragraph p = new Paragraph();
+    p.add(new Phrase("Code de retrait à présenter en boutique : ", labelFont));
+    p.add(new Phrase(pickupCode, codeFont));
+    labelCell.addElement(p);
+    storeTable.addCell(labelCell);
+
+    PdfPCell qrCell = new PdfPCell();
+    qrCell.setBackgroundColor(new Color(248, 250, 252));
+    qrCell.setPadding(4);
+    qrCell.setHorizontalAlignment(Element.ALIGN_CENTER);
+    qrCell.setVerticalAlignment(Element.ALIGN_MIDDLE);
+    try {
+      QRCodeWriter qrCodeWriter = new QRCodeWriter();
+      BitMatrix bitMatrix = qrCodeWriter.encode(pickupCode, BarcodeFormat.QR_CODE, 54, 54);
+      BufferedImage bufferedImage = MatrixToImageWriter.toBufferedImage(bitMatrix);
+      Image qrImage = Image.getInstance(bufferedImage, null);
+      qrImage.setAlignment(Element.ALIGN_CENTER);
+      qrCell.addElement(qrImage);
+    } catch (Exception ex) {
+      log.warn("Could not generate pickup QR code for {}: {}", pickupCode, ex.getMessage());
+      qrCell.addElement(new Phrase(pickupCode, codeFont));
+    }
+    storeTable.addCell(qrCell);
   }
 
   private void addTotalsAndLoyalty(Document document, OrderResponse order)

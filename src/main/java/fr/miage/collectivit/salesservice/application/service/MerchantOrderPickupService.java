@@ -6,6 +6,7 @@ import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderItem;
 import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
 import fr.miage.collectivit.salesservice.domain.model.OrderStorePickup;
+import fr.miage.collectivit.salesservice.domain.model.StorePickupStatus;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageMerchantPickupUseCase;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrderNotificationsUseCase;
 import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
@@ -18,6 +19,7 @@ import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -40,6 +42,8 @@ import lombok.extern.slf4j.Slf4j;
 public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
 
   private static final String ROLE_ADMIN = "ADMIN";
+  private static final String STORE_ID_REQUIRED_MESSAGE =
+      "L'identifiant du commerce est obligatoire.";
 
   private final OrderPersistencePort orderPort;
   private final OrderStorePickupPersistencePort orderStorePickupPort;
@@ -105,7 +109,7 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
   @Override
   public List<MerchantStoreOrder> getStoreOrders(UUID storeUid, String statusFilter) {
     if (storeUid == null) {
-      throw new IllegalArgumentException("L'identifiant du commerce est obligatoire.");
+      throw new IllegalArgumentException(STORE_ID_REQUIRED_MESSAGE);
     }
     return transactionPort != null
         ? transactionPort.executeReadOnly(() -> doGetStoreOrders(storeUid, statusFilter))
@@ -120,6 +124,34 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
     Map<Long, OrderStorePickup> pickupByOrderId = loadPickupsMap(orders, storeUid);
     return MerchantStoreOrderMapper.toSortedMerchantResponses(
         orders, storeUid, pickupByOrderId, statusFilter);
+  }
+
+  @Override
+  public MerchantStoreOrder lookupStoreOrderByPickupCode(UUID storeUid, String pickupCode) {
+    if (storeUid == null) {
+      throw new IllegalArgumentException(STORE_ID_REQUIRED_MESSAGE);
+    }
+    if (pickupCode == null || pickupCode.isBlank()) {
+      throw new IllegalArgumentException("Le code de retrait est obligatoire.");
+    }
+    String normalizedCode = pickupCode.trim().toUpperCase(Locale.ROOT);
+    return transactionPort != null
+        ? transactionPort.executeReadOnly(() -> doLookupByPickupCode(storeUid, normalizedCode))
+        : doLookupByPickupCode(storeUid, normalizedCode);
+  }
+
+  private MerchantStoreOrder doLookupByPickupCode(UUID storeUid, String normalizedCode) {
+    OrderStorePickup pickup =
+        orderStorePickupPort
+            .findByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+                storeUid, normalizedCode, StorePickupStatus.READY_FOR_PICKUP)
+            .orElseThrow(
+                () ->
+                    new OrderNotFoundException(
+                        "Aucune commande prête à retirer trouvée pour le code "
+                            + normalizedCode
+                            + "."));
+    return MerchantStoreOrderMapper.toMerchantResponse(pickup.getOrder(), storeUid, pickup);
   }
 
   @Override
@@ -156,6 +188,9 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
                     .storeUid(storeUid)
                     .createdAt(now)
                     .build());
+    if (pickup.getPickupCode() == null || pickup.getPickupCode().isBlank()) {
+      pickup.setPickupCode(generateUniquePickupCode(storeUid));
+    }
     pickup.markReady(storeName, pickupDeadline, now);
 
     OrderStorePickup savedPickup = orderStorePickupPort.save(pickup);
@@ -185,6 +220,18 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
     return response;
   }
 
+  private String generateUniquePickupCode(UUID storeUid) {
+    for (int attempt = 0; attempt < 20; attempt++) {
+      String candidate = OrderStorePickup.generatePickupCode();
+      if (!orderStorePickupPort.existsByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+          storeUid, candidate, StorePickupStatus.READY_FOR_PICKUP)) {
+        return candidate;
+      }
+    }
+    throw new IllegalStateException(
+        "Impossible de générer un code de retrait unique pour ce commerce.");
+  }
+
   private static ReadyItem toReadyItem(StoreOrderItem item) {
     return new ReadyItem(
         item.uid(),
@@ -200,17 +247,19 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
   }
 
   @Override
-  public MerchantStoreOrder markStoreOrderPickedUp(UUID storeUid, String orderIdentifier) {
+  public MerchantStoreOrder markStoreOrderPickedUp(
+      UUID storeUid, String orderIdentifier, String pickupCode) {
     if (storeUid == null) {
-      throw new IllegalArgumentException("L'identifiant du commerce est obligatoire.");
+      throw new IllegalArgumentException(STORE_ID_REQUIRED_MESSAGE);
     }
     return transactionPort != null
         ? transactionPort.executeInTransaction(
-            () -> doMarkStoreOrderPickedUp(storeUid, orderIdentifier))
-        : doMarkStoreOrderPickedUp(storeUid, orderIdentifier);
+            () -> doMarkStoreOrderPickedUp(storeUid, orderIdentifier, pickupCode))
+        : doMarkStoreOrderPickedUp(storeUid, orderIdentifier, pickupCode);
   }
 
-  private MerchantStoreOrder doMarkStoreOrderPickedUp(UUID storeUid, String orderIdentifier) {
+  private MerchantStoreOrder doMarkStoreOrderPickedUp(
+      UUID storeUid, String orderIdentifier, String pickupCode) {
     Order order = resolvePaidOrder(orderIdentifier, true);
     requireStoreItems(order, storeUid);
 
@@ -224,6 +273,7 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
 
     Instant now = Instant.now();
     if (!pickup.isPickedUp()) {
+      pickup.verifyPickupCode(pickupCode);
       pickup.markPickedUp(now);
       pickup = orderStorePickupPort.save(pickup);
     }
@@ -234,7 +284,7 @@ public class MerchantOrderPickupService implements ManageMerchantPickupUseCase {
 
   private static void validateReadyInputs(UUID storeUid, Instant pickupDeadline, Instant now) {
     if (storeUid == null) {
-      throw new IllegalArgumentException("L'identifiant du commerce est obligatoire.");
+      throw new IllegalArgumentException(STORE_ID_REQUIRED_MESSAGE);
     }
     if (pickupDeadline == null) {
       throw new IllegalArgumentException("La date et l'heure limite de retrait sont obligatoires.");

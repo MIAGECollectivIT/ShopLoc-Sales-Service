@@ -1,6 +1,7 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence;
 
 import fr.miage.collectivit.salesservice.domain.model.OrderStorePickup;
+import fr.miage.collectivit.salesservice.domain.model.StorePickupStatus;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderStorePickupPersistencePort;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.mapper.OrderPersistenceMapper;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.mapper.PickupPersistenceMapper;
@@ -61,5 +62,20 @@ public class OrderStorePickupPersistenceAdapter implements OrderStorePickupPersi
     return pickupRepository.findByOrderIdInAndStoreUid(orderIds, storeUid).stream()
         .map(mapper::toDomainPickup)
         .toList();
+  }
+
+  @Override
+  public Optional<OrderStorePickup> findByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+      UUID storeUid, String pickupCode, StorePickupStatus status) {
+    return pickupRepository
+        .findByStoreUidAndPickupCodeIgnoreCaseAndStatus(storeUid, pickupCode, status)
+        .map(mapper::toDomainPickup);
+  }
+
+  @Override
+  public boolean existsByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+      UUID storeUid, String pickupCode, StorePickupStatus status) {
+    return pickupRepository.existsByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+        storeUid, pickupCode, status);
   }
 }

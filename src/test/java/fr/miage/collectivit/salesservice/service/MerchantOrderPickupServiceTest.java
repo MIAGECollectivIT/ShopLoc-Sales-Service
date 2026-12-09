@@ -3,11 +3,14 @@ package fr.miage.collectivit.salesservice.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import fr.miage.collectivit.salesservice.application.service.MerchantOrderPickupService;
+import fr.miage.collectivit.salesservice.domain.exception.OrderNotFoundException;
 import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderItem;
 import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
@@ -122,6 +125,7 @@ class MerchantOrderPickupServiceTest {
     assertThat(results).hasSize(1);
     MerchantStoreOrder dto = results.get(0);
     assertThat(dto.orderReference()).isEqualTo("CMD-CC-20261207-0001");
+    assertThat(dto.customerEmail()).isEqualTo("citoyen@lille.fr");
     assertThat(dto.storeUid()).isEqualTo(STORE_A);
     assertThat(dto.storeName()).isEqualTo("Boulangerie du Centre");
     assertThat(dto.pickupStatus()).isEqualTo(StorePickupStatus.PENDING_PREPARATION.name());
@@ -142,6 +146,9 @@ class MerchantOrderPickupServiceTest {
         .thenReturn(Optional.of(order));
     when(orderStorePickupRepository.findByOrderIdAndStoreUid(42L, STORE_A))
         .thenReturn(Optional.empty());
+    when(orderStorePickupRepository.existsByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+            eq(STORE_A), anyString(), eq(StorePickupStatus.READY_FOR_PICKUP)))
+        .thenReturn(true, false);
     when(orderStorePickupRepository.save(any(OrderStorePickup.class)))
         .thenAnswer(inv -> inv.getArgument(0));
 
@@ -151,6 +158,10 @@ class MerchantOrderPickupServiceTest {
     assertThat(res.pickupStatus()).isEqualTo(StorePickupStatus.READY_FOR_PICKUP.name());
     assertThat(res.pickupDeadline()).isEqualTo(deadline);
     assertThat(res.validatedAt()).isNotNull();
+
+    ArgumentCaptor<OrderStorePickup> pickupCaptor = ArgumentCaptor.forClass(OrderStorePickup.class);
+    verify(orderStorePickupRepository).save(pickupCaptor.capture());
+    assertThat(pickupCaptor.getValue().getPickupCode()).matches("^[A-Z0-9]{6}$");
 
     verify(notificationService)
         .recordCustomerNotification(order, STORE_A, "Boulangerie du Centre", deadline, false);
@@ -182,6 +193,7 @@ class MerchantOrderPickupServiceTest {
             .storeName("Boulangerie du Centre")
             .status(StorePickupStatus.READY_FOR_PICKUP)
             .pickupDeadline(initialDeadline)
+            .pickupCode("AB12CD")
             .validatedAt(Instant.now().minus(1, ChronoUnit.HOURS))
             .build();
 
@@ -197,6 +209,7 @@ class MerchantOrderPickupServiceTest {
 
     assertThat(res.pickupStatus()).isEqualTo(StorePickupStatus.READY_FOR_PICKUP.name());
     assertThat(res.pickupDeadline()).isEqualTo(extendedDeadline);
+    assertThat(existing.getPickupCode()).isEqualTo("AB12CD");
 
     verify(notificationService)
         .recordCustomerNotification(
@@ -253,6 +266,7 @@ class MerchantOrderPickupServiceTest {
             .storeName("Boulangerie du Centre")
             .status(StorePickupStatus.READY_FOR_PICKUP)
             .pickupDeadline(Instant.now().plus(2, ChronoUnit.HOURS))
+            .pickupCode("PK42XY")
             .validatedAt(Instant.now().minus(10, ChronoUnit.MINUTES))
             .build();
 
@@ -264,7 +278,8 @@ class MerchantOrderPickupServiceTest {
         .thenAnswer(inv -> inv.getArgument(0));
     when(orderStorePickupRepository.findByOrderId(42L)).thenReturn(List.of(pickupA));
 
-    MerchantStoreOrder res = service.markStoreOrderPickedUp(STORE_A, "CMD-CC-20261207-PARTIAL");
+    MerchantStoreOrder res =
+        service.markStoreOrderPickedUp(STORE_A, "CMD-CC-20261207-PARTIAL", " pk42xy ");
 
     assertThat(res.pickupStatus()).isEqualTo(StorePickupStatus.PICKED_UP.name());
     assertThat(res.pickedUpAt()).isNotNull();
@@ -297,6 +312,7 @@ class MerchantOrderPickupServiceTest {
             .storeName("Caviste Grand Place")
             .status(StorePickupStatus.READY_FOR_PICKUP)
             .pickupDeadline(Instant.now().plus(3, ChronoUnit.HOURS))
+            .pickupCode("FULL99")
             .validatedAt(Instant.now().minus(20, ChronoUnit.MINUTES))
             .build();
 
@@ -309,7 +325,8 @@ class MerchantOrderPickupServiceTest {
     when(orderStorePickupRepository.findByOrderId(42L)).thenReturn(List.of(pickupA, pickupB));
     when(orderRepository.save(order)).thenReturn(order);
 
-    MerchantStoreOrder res = service.markStoreOrderPickedUp(STORE_B, "CMD-CC-20261207-FULL");
+    MerchantStoreOrder res =
+        service.markStoreOrderPickedUp(STORE_B, "CMD-CC-20261207-FULL", "FULL99");
 
     assertThat(res.pickupStatus()).isEqualTo(StorePickupStatus.PICKED_UP.name());
     assertThat(order.getStatus()).isEqualTo(OrderStatus.COMPLETED);
@@ -326,7 +343,80 @@ class MerchantOrderPickupServiceTest {
     when(orderStorePickupRepository.findByOrderIdAndStoreUid(42L, STORE_A))
         .thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> service.markStoreOrderPickedUp(STORE_A, "CMD-CC-20261207-NOTREADY"))
+    assertThatThrownBy(
+            () -> service.markStoreOrderPickedUp(STORE_A, "CMD-CC-20261207-NOTREADY", "CODE01"))
         .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  @DisplayName("markStoreOrderPickedUp should reject invalid or missing pickup code")
+  void shouldRejectPickupWhenCodeIsInvalidOrMissing() {
+    Order order = buildMultiStorePaidOrder("CMD-CC-20261207-BADCODE");
+    OrderStorePickup pickupA =
+        OrderStorePickup.builder()
+            .id(11L)
+            .uid(UUID.randomUUID())
+            .order(order)
+            .storeUid(STORE_A)
+            .storeName("Boulangerie du Centre")
+            .status(StorePickupStatus.READY_FOR_PICKUP)
+            .pickupDeadline(Instant.now().plus(2, ChronoUnit.HOURS))
+            .pickupCode("VALID1")
+            .validatedAt(Instant.now().minus(10, ChronoUnit.MINUTES))
+            .build();
+
+    when(orderRepository.findByOrderReference("CMD-CC-20261207-BADCODE"))
+        .thenReturn(Optional.of(order));
+    when(orderStorePickupRepository.findByOrderIdAndStoreUid(42L, STORE_A))
+        .thenReturn(Optional.of(pickupA));
+
+    assertThatThrownBy(
+            () -> service.markStoreOrderPickedUp(STORE_A, "CMD-CC-20261207-BADCODE", "WRONG1"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(
+            () -> service.markStoreOrderPickedUp(STORE_A, "CMD-CC-20261207-BADCODE", "   "))
+        .isInstanceOf(IllegalArgumentException.class);
+    verify(orderStorePickupRepository, never()).save(any());
+  }
+
+  @Test
+  @DisplayName(
+      "lookupStoreOrderByPickupCode should return matching READY_FOR_PICKUP order for store")
+  void shouldLookupStoreOrderByPickupCode() {
+    Order order = buildMultiStorePaidOrder("CMD-CC-20261207-LOOKUP");
+    OrderStorePickup pickupA =
+        OrderStorePickup.builder()
+            .id(11L)
+            .uid(UUID.randomUUID())
+            .order(order)
+            .storeUid(STORE_A)
+            .storeName("Boulangerie du Centre")
+            .status(StorePickupStatus.READY_FOR_PICKUP)
+            .pickupDeadline(Instant.now().plus(2, ChronoUnit.HOURS))
+            .pickupCode("LK88AZ")
+            .validatedAt(Instant.now().minus(10, ChronoUnit.MINUTES))
+            .build();
+
+    when(orderStorePickupRepository.findByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+            STORE_A, "LK88AZ", StorePickupStatus.READY_FOR_PICKUP))
+        .thenReturn(Optional.of(pickupA));
+
+    MerchantStoreOrder res = service.lookupStoreOrderByPickupCode(STORE_A, " lk88az ");
+
+    assertThat(res.orderReference()).isEqualTo("CMD-CC-20261207-LOOKUP");
+    assertThat(res.storeUid()).isEqualTo(STORE_A);
+    assertThat(res.pickupStatus()).isEqualTo(StorePickupStatus.READY_FOR_PICKUP.name());
+  }
+
+  @Test
+  @DisplayName(
+      "lookupStoreOrderByPickupCode should throw OrderNotFoundException when no ready pickup matches code")
+  void shouldThrowOrderNotFoundWhenLookupCodeUnknown() {
+    when(orderStorePickupRepository.findByStoreUidAndPickupCodeIgnoreCaseAndStatus(
+            STORE_A, "NOPE99", StorePickupStatus.READY_FOR_PICKUP))
+        .thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.lookupStoreOrderByPickupCode(STORE_A, "NOPE99"))
+        .isInstanceOf(OrderNotFoundException.class);
   }
 }

@@ -94,6 +94,61 @@ class ReceiptPdfServiceTest {
   }
 
   @Test
+  @DisplayName("Should include per-store pickupCode in generated PDF when present")
+  void shouldIncludePerStorePickupCodeInPdf() throws Exception {
+    UUID storeUid = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    OrderItemResponse item =
+        new OrderItemResponse(
+            UUID.randomUUID(),
+            storeUid,
+            "Boulangerie Le Moulin",
+            UUID.randomUUID(),
+            "Baguette Tradition",
+            new BigDecimal("1.30"),
+            2,
+            new BigDecimal("2.60"));
+
+    OrderStoreSummaryResponse storeSummary =
+        new OrderStoreSummaryResponse(
+            storeUid,
+            "Boulangerie Le Moulin",
+            new BigDecimal("2.60"),
+            2,
+            List.of(item),
+            "READY_FOR_PICKUP",
+            Instant.now().plusSeconds(7200),
+            "PK77XY",
+            Instant.now(),
+            null);
+
+    OrderResponse order =
+        new OrderResponse(
+            UUID.randomUUID(),
+            "CMD-CC-20261209-9001",
+            "user-123",
+            "client@example.com",
+            "CLT-849201",
+            new BigDecimal("2.60"),
+            "EUR",
+            "PAID",
+            Instant.now().plusSeconds(7200),
+            Instant.now(),
+            List.of(storeSummary),
+            List.of(item),
+            null);
+
+    byte[] pdfBytes = receiptPdfService.generateReceiptPdf(order);
+
+    com.lowagie.text.pdf.PdfReader reader = new com.lowagie.text.pdf.PdfReader(pdfBytes);
+    com.lowagie.text.pdf.parser.PdfTextExtractor extractor =
+        new com.lowagie.text.pdf.parser.PdfTextExtractor(reader);
+    String extractedText = extractor.getTextFromPage(1);
+    reader.close();
+
+    assertThat(extractedText).contains("PK77XY");
+  }
+
+  @Test
   @DisplayName("Should handle orders with missing optional fields gracefully")
   void shouldHandleOrdersWithMissingFields() {
     OrderResponse minimalOrder =
