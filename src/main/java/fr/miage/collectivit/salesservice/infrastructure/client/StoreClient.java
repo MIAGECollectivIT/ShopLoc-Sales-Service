@@ -32,7 +32,7 @@ import org.springframework.web.client.RestClientException;
 @Slf4j
 @Setter
 @Component
-@SuppressWarnings("PMD.GodClass")
+@SuppressWarnings({"PMD.GodClass", "PMD.CouplingBetweenObjects"})
 public class StoreClient {
 
   public static final String STOCK_UPDATE_PATH =
@@ -44,8 +44,14 @@ public class StoreClient {
 
   @Autowired
   public StoreClient(
+      RestClient.Builder restClientBuilder,
       ServiceTokenProvider serviceTokenProvider,
       @Value("${services.store.url:http://store-service:8080}") String storeServiceUrl) {
+    this.serviceTokenProvider = serviceTokenProvider;
+    this.restClient = restClientBuilder.baseUrl(storeServiceUrl).build();
+  }
+
+  public StoreClient(ServiceTokenProvider serviceTokenProvider, String storeServiceUrl) {
     this.serviceTokenProvider = serviceTokenProvider;
     this.restClient =
         RestClient.builder()

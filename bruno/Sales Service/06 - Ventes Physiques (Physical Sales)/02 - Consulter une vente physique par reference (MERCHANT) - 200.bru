@@ -1,0 +1,21 @@
+meta {
+  name: 02 - Consulter une vente physique par reference (MERCHANT) - 200
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/v1/sales/physical/{{physicalSaleReference}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{merchantToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.reference: isDefined
+}
+

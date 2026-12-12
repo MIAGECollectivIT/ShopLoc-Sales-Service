@@ -1,0 +1,20 @@
+meta {
+  name: 04 - Lister les notifications de retrait client (CLIENT) - 200
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/v1/sales/orders/notifications
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
