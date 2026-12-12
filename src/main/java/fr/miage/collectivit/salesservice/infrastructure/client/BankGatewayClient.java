@@ -28,8 +28,13 @@ public class BankGatewayClient {
 
   @Autowired
   public BankGatewayClient(
+      RestClient.Builder restClientBuilder,
       @Value("${services.bank-gateway.url:http://external-mock-service:8080}")
           String bankGatewayUrl) {
+    this.restClient = restClientBuilder.baseUrl(bankGatewayUrl).build();
+  }
+
+  public BankGatewayClient(String bankGatewayUrl) {
     this.restClient =
         RestClient.builder()
             .baseUrl(bankGatewayUrl)

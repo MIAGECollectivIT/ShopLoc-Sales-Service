@@ -1,0 +1,20 @@
+meta {
+  name: 05 - Tout marquer comme lu (CLIENT) - 200
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/v1/sales/orders/notifications/read-all
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
