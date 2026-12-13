@@ -28,4 +28,19 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
       "SELECT COALESCE(SUM(p.amount), 0) FROM PaymentTransaction p "
           + "WHERE p.reference IN :references AND p.status = 'TRANSACTION_APPROVED'")
   BigDecimal sumApprovedAmountByReferences(@Param("references") Collection<String> references);
+
+  @Query(
+      "SELECT DISTINCT p.userId FROM PaymentTransaction p "
+          + "WHERE p.createdAt >= :since AND p.status = 'TRANSACTION_APPROVED'")
+  List<String> findDistinctApprovedUserIdsSince(@Param("since") Instant since);
+
+  @Query(
+      "SELECT p.userId FROM PaymentTransaction p "
+          + "WHERE p.createdAt >= :since AND p.status = 'TRANSACTION_APPROVED' "
+          + "GROUP BY p.userId "
+          + "HAVING COUNT(p) BETWEEN :minCount AND :maxCount")
+  List<String> findUserIdsWithApprovedTransactionCountBetween(
+      @Param("since") Instant since,
+      @Param("minCount") long minCount,
+      @Param("maxCount") long maxCount);
 }
