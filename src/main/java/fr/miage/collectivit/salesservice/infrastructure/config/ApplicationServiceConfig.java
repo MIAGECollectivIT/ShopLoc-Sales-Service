@@ -10,7 +10,6 @@ import fr.miage.collectivit.salesservice.application.service.PhysicalSaleService
 import fr.miage.collectivit.salesservice.application.service.SalesSegmentsService;
 import fr.miage.collectivit.salesservice.application.service.WalletAuditService;
 import fr.miage.collectivit.salesservice.application.service.WalletService;
-import fr.miage.collectivit.salesservice.domain.port.in.GetDailyProductSalesUseCase;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrderNotificationsUseCase;
 import fr.miage.collectivit.salesservice.domain.port.in.ProcessPaymentUseCase;
 import fr.miage.collectivit.salesservice.domain.port.in.ResolveSalesSegmentsUseCase;
@@ -147,8 +146,12 @@ public class ApplicationServiceConfig {
   }
 
   @Bean
-  public GetDailyProductSalesUseCase getDailyProductSalesUseCase(
-      OrderItemPersistencePort orderItemPersistencePort, TransactionPort transactionPort) {
-    return new InternalSalesStatsService(orderItemPersistencePort, transactionPort);
+  public InternalSalesStatsService internalSalesStatsService(
+      OrderItemPersistencePort orderItemPersistencePort,
+      OrderPersistencePort orderPersistencePort,
+      WalletPersistencePort walletPersistencePort,
+      TransactionPort transactionPort) {
+    return new InternalSalesStatsService(
+        orderItemPersistencePort, orderPersistencePort, walletPersistencePort, transactionPort);
   }
 }

@@ -9,7 +9,9 @@ import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.mapper.PagePersistenceMapper;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.repository.OrderRepository;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -92,5 +94,18 @@ public class OrderPersistenceAdapter implements OrderPersistencePort {
   @Override
   public List<Order> findSettledOrdersByStoreUid(UUID storeUid) {
     return mapper.toDomainList(orderRepository.findSettledOrdersByStoreUid(storeUid));
+  }
+
+  @Override
+  public Map<String, Instant> findLastPurchaseByCustomerBetween(
+      Instant fromInstant, Instant toExclusive) {
+    Map<String, Instant> result = new LinkedHashMap<>();
+    for (Object[] row :
+        orderRepository.findLastPurchaseByCustomerBetween(fromInstant, toExclusive)) {
+      if (row != null && row.length >= 2 && row[0] != null && row[1] != null) {
+        result.put((String) row[0], (Instant) row[1]);
+      }
+    }
+    return result;
   }
 }

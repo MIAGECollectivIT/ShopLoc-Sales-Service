@@ -70,4 +70,13 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
           + "WHERE o.createdAt >= :since "
           + "AND o.status IN ('PAID', 'DELIVERED', 'COMPLETED')")
   List<String> findDistinctActiveCustomerIdsSince(@Param("since") Instant since);
+
+  @Query(
+      "SELECT o.customerId, MAX(o.createdAt) FROM Order o "
+          + "WHERE o.customerId IS NOT NULL "
+          + "AND o.status IN ('PAID', 'DELIVERED', 'COMPLETED') "
+          + "AND o.createdAt >= :fromInstant AND o.createdAt < :toExclusive "
+          + "GROUP BY o.customerId")
+  List<Object[]> findLastPurchaseByCustomerBetween(
+      @Param("fromInstant") Instant fromInstant, @Param("toExclusive") Instant toExclusive);
 }

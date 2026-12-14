@@ -6,6 +6,7 @@ import fr.miage.collectivit.salesservice.domain.model.Order;
 import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -38,4 +39,6 @@ public interface OrderPersistencePort {
   List<UUID> findSettledStoreUidsByCustomerId(String customerId);
 
   List<Order> findSettledOrdersByStoreUid(UUID storeUid);
+
+  Map<String, Instant> findLastPurchaseByCustomerBetween(Instant fromInstant, Instant toExclusive);
 }
