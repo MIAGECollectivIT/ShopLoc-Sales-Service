@@ -1,4 +1,4 @@
-package fr.miage.collectivit.salesservice.security;
+package fr.miage.collectivit.salesservice.infrastructure.security;
 
 import io.jsonwebtoken.Jwts;
 import java.security.KeyFactory;

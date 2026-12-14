@@ -1,0 +1,21 @@
+meta {
+  name: 01 - Consulter le solde du wallet (CLIENT) - 200
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/v1/sales/wallet
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.balance: isDefined
+}
+

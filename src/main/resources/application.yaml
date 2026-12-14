@@ -53,6 +53,7 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+        spring.json.type.mapping: "orderPaid:fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.event.OrderPaidKafkaEvent,physicalPayment:fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.event.PhysicalPaymentCompletedEvent,transactionApproved:fr.miage.collectivit.salesservice.infrastructure.adapter.out.event.TransactionApprovedKafkaEvent"
     template:
       observation-enabled: true
 

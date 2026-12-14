@@ -13,7 +13,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServiceUnavailable;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-import fr.miage.collectivit.salesservice.security.ServiceTokenProvider;
+import fr.miage.collectivit.salesservice.infrastructure.client.LoyaltyRateClient;
+import fr.miage.collectivit.salesservice.infrastructure.security.ServiceTokenProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

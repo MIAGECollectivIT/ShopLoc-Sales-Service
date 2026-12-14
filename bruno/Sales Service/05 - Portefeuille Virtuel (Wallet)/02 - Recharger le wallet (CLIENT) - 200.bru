@@ -1,0 +1,32 @@
+meta {
+  name: 02 - Recharger le wallet (CLIENT) - 200
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/v1/sales/wallet/reload
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientToken}}
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "amount": 20.00,
+    "paymentToken": "tok_visa_4242"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.balance: isDefined
+}
+

@@ -1,4 +1,4 @@
-package fr.miage.collectivit.salesservice.config;
+package fr.miage.collectivit.salesservice.infrastructure.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

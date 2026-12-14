@@ -5,11 +5,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import fr.miage.collectivit.salesservice.client.StoreClient;
-import fr.miage.collectivit.salesservice.dto.OrderItemResponse;
-import fr.miage.collectivit.salesservice.dto.OrderResponse;
-import fr.miage.collectivit.salesservice.service.OrderProcessingService;
-import fr.miage.collectivit.salesservice.service.receipt.ReceiptPdfService;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ManageOrdersUseCase.OrderDetails;
+import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.event.OrderReadyForPickupEvent;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderItemResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.OrderResponse;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.OrderReadyEmailService;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.notification.ReceiptPdfService;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import java.math.BigDecimal;
@@ -37,8 +40,8 @@ class OrderReadyEmailServiceTest {
   @Mock private ObjectProvider<JavaMailSender> mailSenderProvider;
   @Mock private JavaMailSender javaMailSender;
   @Mock private ReceiptPdfService receiptPdfService;
-  @Mock private OrderProcessingService orderProcessingService;
-  @Mock private StoreClient storeClient;
+  @Mock private ManageOrdersUseCase orderProcessingService;
+  @Mock private StoreGatewayPort storeClient;
 
   private OrderReadyEmailService emailService;
 
@@ -98,10 +101,28 @@ class OrderReadyEmailServiceTest {
             event.items());
 
     when(storeClient.getStoreAddress(STORE_UID)).thenReturn(Optional.of("12 Rue Nationale, Lille"));
-    when(orderProcessingService.findOrderResponse(event.orderReference()))
-        .thenReturn(Optional.of(orderResponse));
-    when(receiptPdfService.generateReceiptPdf(orderResponse))
-        .thenReturn("%PDF-1.4 dummy".getBytes());
+    OrderDetails details =
+        new OrderDetails(
+            orderResponse.uid(),
+            orderResponse.orderReference(),
+            orderResponse.customerId(),
+            orderResponse.customerEmail(),
+            orderResponse.clientCode(),
+            orderResponse.totalAmount(),
+            orderResponse.currency(),
+            orderResponse.status(),
+            orderResponse.expiresAt(),
+            orderResponse.createdAt(),
+            List.of(),
+            List.of(),
+            null,
+            null,
+            0,
+            BigDecimal.ZERO,
+            List.of());
+    when(orderProcessingService.findOrderDetails(event.orderReference()))
+        .thenReturn(Optional.of(details));
+    when(receiptPdfService.generateReceiptPdf(any())).thenReturn("%PDF-1.4 dummy".getBytes());
     when(mailSenderProvider.getIfAvailable()).thenReturn(javaMailSender);
 
     MimeMessage mimeMessage = new MimeMessage(Session.getInstance(new Properties()));

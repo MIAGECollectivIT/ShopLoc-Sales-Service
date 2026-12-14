@@ -1,0 +1,20 @@
+meta {
+  name: 03 - Lister les transactions du wallet (CLIENT) - 200
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/v1/sales/wallet/transactions
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{clientToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+

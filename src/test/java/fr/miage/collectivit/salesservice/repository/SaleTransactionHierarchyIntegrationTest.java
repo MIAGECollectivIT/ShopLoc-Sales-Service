@@ -2,9 +2,12 @@ package fr.miage.collectivit.salesservice.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import fr.miage.collectivit.salesservice.model.PhysicalSaleTransaction;
-import fr.miage.collectivit.salesservice.model.SaleTransaction;
-import fr.miage.collectivit.salesservice.model.SaleTransactionItem;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.entity.PhysicalSaleTransaction;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.entity.SaleTransaction;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.entity.SaleTransactionItem;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.repository.PhysicalSaleTransactionRepository;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.repository.SaleTransactionItemRepository;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.repository.SaleTransactionRepository;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
