@@ -1,6 +1,6 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
-import fr.miage.collectivit.salesservice.application.service.SalesSegmentsService;
+import fr.miage.collectivit.salesservice.domain.port.in.ResolveSalesSegmentsUseCase;
 import fr.miage.collectivit.salesservice.infrastructure.security.RequiresRole;
 import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
     description = "Résolution de segments d'usagers depuis les ventes et commandes")
 public class InternalSalesSegmentsController {
 
-  private final SalesSegmentsService salesSegmentsService;
+  private final ResolveSalesSegmentsUseCase salesSegmentsService;
 
   @GetMapping("/store-customers/{storeUid}")
   @RequiresRole({UserRole.ADMIN})

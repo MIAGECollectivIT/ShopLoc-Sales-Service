@@ -3,7 +3,7 @@ package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
-import fr.miage.collectivit.salesservice.application.service.SalesSegmentsService;
+import fr.miage.collectivit.salesservice.domain.port.in.ResolveSalesSegmentsUseCase;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -17,7 +17,7 @@ import org.springframework.http.ResponseEntity;
 @ExtendWith(MockitoExtension.class)
 class InternalSalesSegmentsControllerTest {
 
-  @Mock private SalesSegmentsService salesSegmentsService;
+  @Mock private ResolveSalesSegmentsUseCase salesSegmentsService;
 
   @InjectMocks private InternalSalesSegmentsController controller;
 

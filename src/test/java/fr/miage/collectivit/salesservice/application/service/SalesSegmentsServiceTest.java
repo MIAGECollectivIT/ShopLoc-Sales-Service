@@ -5,8 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
-import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.repository.OrderRepository;
-import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.repository.PaymentTransactionRepository;
+import fr.miage.collectivit.salesservice.domain.port.out.SalesSegmentsPersistencePort;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -19,15 +18,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class SalesSegmentsServiceTest {
 
-  @Mock private OrderRepository orderRepository;
-  @Mock private PaymentTransactionRepository paymentTransactionRepository;
+  @Mock private SalesSegmentsPersistencePort segmentsPersistencePort;
 
   @InjectMocks private SalesSegmentsService salesSegmentsService;
 
   @Test
   void shouldReturnDistinctCustomersForStore() {
     UUID storeUid = UUID.randomUUID();
-    when(orderRepository.findDistinctCustomerIdsByStoreUid(storeUid))
+    when(segmentsPersistencePort.findDistinctCustomerIdsByStoreUid(storeUid))
         .thenReturn(List.of("user-1", "user-2"));
 
     List<String> result = salesSegmentsService.getStoreCustomerIds(storeUid);
@@ -37,9 +35,9 @@ class SalesSegmentsServiceTest {
 
   @Test
   void shouldReturnActiveUsersSinceCutoffByCombiningOrdersAndPayments() {
-    when(orderRepository.findDistinctActiveCustomerIdsSince(any(Instant.class)))
+    when(segmentsPersistencePort.findDistinctActiveCustomerIdsSince(any(Instant.class)))
         .thenReturn(List.of("user-1", "user-2"));
-    when(paymentTransactionRepository.findDistinctApprovedUserIdsSince(any(Instant.class)))
+    when(segmentsPersistencePort.findDistinctApprovedUserIdsSince(any(Instant.class)))
         .thenReturn(List.of("user-2", "user-3"));
 
     List<String> result = salesSegmentsService.getActiveUserIdsSinceDays(30);
@@ -49,7 +47,7 @@ class SalesSegmentsServiceTest {
 
   @Test
   void shouldReturnUsersWithPurchaseCountInRange() {
-    when(paymentTransactionRepository.findUserIdsWithApprovedTransactionCountBetween(
+    when(segmentsPersistencePort.findUserIdsWithApprovedTransactionCountBetween(
             any(Instant.class), eq(3L), eq(4L)))
         .thenReturn(List.of("user-near-1", "user-near-2"));
 
