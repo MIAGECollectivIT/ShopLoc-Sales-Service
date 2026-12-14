@@ -6,10 +6,12 @@ import fr.miage.collectivit.salesservice.application.service.OrderPickupNotifica
 import fr.miage.collectivit.salesservice.application.service.OrderProcessingService;
 import fr.miage.collectivit.salesservice.application.service.PaymentService;
 import fr.miage.collectivit.salesservice.application.service.PhysicalSaleService;
+import fr.miage.collectivit.salesservice.application.service.SalesSegmentsService;
 import fr.miage.collectivit.salesservice.application.service.WalletAuditService;
 import fr.miage.collectivit.salesservice.application.service.WalletService;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrderNotificationsUseCase;
 import fr.miage.collectivit.salesservice.domain.port.in.ProcessPaymentUseCase;
+import fr.miage.collectivit.salesservice.domain.port.in.ResolveSalesSegmentsUseCase;
 import fr.miage.collectivit.salesservice.domain.port.out.ApplicationEventPublisherPort;
 import fr.miage.collectivit.salesservice.domain.port.out.AppliedOfferCodecPort;
 import fr.miage.collectivit.salesservice.domain.port.out.BankGatewayPort;
@@ -22,6 +24,7 @@ import fr.miage.collectivit.salesservice.domain.port.out.OrderStorePickupPersist
 import fr.miage.collectivit.salesservice.domain.port.out.PaymentTransactionPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.PhysicalSaleTransactionPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.ReceiptGatewayPort;
+import fr.miage.collectivit.salesservice.domain.port.out.SalesSegmentsPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.StoreGatewayPort;
 import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import fr.miage.collectivit.salesservice.domain.port.out.WalletPersistencePort;
@@ -132,5 +135,11 @@ public class ApplicationServiceConfig {
             appliedOfferCodec);
     service.setReceiptGatewayPort(receiptGatewayPort);
     return service;
+  }
+
+  @Bean
+  public ResolveSalesSegmentsUseCase resolveSalesSegmentsUseCase(
+      SalesSegmentsPersistencePort segmentsPersistencePort) {
+    return new SalesSegmentsService(segmentsPersistencePort);
   }
 }

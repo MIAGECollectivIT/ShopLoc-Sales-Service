@@ -15,6 +15,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@SuppressWarnings({"PMD.TooManyMethods", "PMD.AvoidDuplicateLiterals"})
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
   String GRAPH_ITEMS = "items";
@@ -57,4 +58,16 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
           + "AND o.status IN ('PAID', 'COMPLETED') "
           + "ORDER BY o.createdAt DESC")
   List<Order> findSettledOrdersByStoreUid(@Param("storeUid") UUID storeUid);
+
+  @Query(
+      "SELECT DISTINCT o.customerId FROM Order o JOIN o.items i "
+          + "WHERE i.storeUid = :storeUid "
+          + "AND o.status IN ('PAID', 'DELIVERED', 'COMPLETED')")
+  List<String> findDistinctCustomerIdsByStoreUid(@Param("storeUid") UUID storeUid);
+
+  @Query(
+      "SELECT DISTINCT o.customerId FROM Order o "
+          + "WHERE o.createdAt >= :since "
+          + "AND o.status IN ('PAID', 'DELIVERED', 'COMPLETED')")
+  List<String> findDistinctActiveCustomerIdsSince(@Param("since") Instant since);
 }
