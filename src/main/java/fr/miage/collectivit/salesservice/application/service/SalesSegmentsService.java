@@ -33,7 +33,7 @@ public class SalesSegmentsService {
 
   @Transactional(readOnly = true)
   public List<String> getActiveUserIdsSinceDays(int days) {
-    int safeDays = Math.max(1, days);
+    int safeDays = Math.min(365, Math.max(1, days));
     Instant since = Instant.now().minus(safeDays, ChronoUnit.DAYS);
     Set<String> activeUsers = new LinkedHashSet<>();
     activeUsers.addAll(orderRepository.findDistinctActiveCustomerIdsSince(since));
@@ -43,7 +43,7 @@ public class SalesSegmentsService {
 
   @Transactional(readOnly = true)
   public List<String> getUserIdsWithPurchaseCountBetween(int days, int minCount, int maxCount) {
-    int safeDays = Math.max(1, days);
+    int safeDays = Math.min(365, Math.max(1, days));
     long safeMin = Math.max(1, minCount);
     long safeMax = Math.max(safeMin, maxCount);
     Instant since = Instant.now().minus(safeDays, ChronoUnit.DAYS);
