@@ -1,5 +1,6 @@
 package fr.miage.collectivit.salesservice.infrastructure.config;
 
+import fr.miage.collectivit.salesservice.application.service.InternalSalesStatsService;
 import fr.miage.collectivit.salesservice.application.service.MerchantOrderPickupService;
 import fr.miage.collectivit.salesservice.application.service.OfferEvaluationService;
 import fr.miage.collectivit.salesservice.application.service.OrderPickupNotificationService;
@@ -9,6 +10,7 @@ import fr.miage.collectivit.salesservice.application.service.PhysicalSaleService
 import fr.miage.collectivit.salesservice.application.service.SalesSegmentsService;
 import fr.miage.collectivit.salesservice.application.service.WalletAuditService;
 import fr.miage.collectivit.salesservice.application.service.WalletService;
+import fr.miage.collectivit.salesservice.domain.port.in.GetDailyProductSalesUseCase;
 import fr.miage.collectivit.salesservice.domain.port.in.ManageOrderNotificationsUseCase;
 import fr.miage.collectivit.salesservice.domain.port.in.ProcessPaymentUseCase;
 import fr.miage.collectivit.salesservice.domain.port.in.ResolveSalesSegmentsUseCase;
@@ -18,6 +20,7 @@ import fr.miage.collectivit.salesservice.domain.port.out.BankGatewayPort;
 import fr.miage.collectivit.salesservice.domain.port.out.LoyaltyHoldPort;
 import fr.miage.collectivit.salesservice.domain.port.out.LoyaltyRatePort;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderEventPublisherPort;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderItemPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderPickupNotificationPersistencePort;
 import fr.miage.collectivit.salesservice.domain.port.out.OrderStorePickupPersistencePort;
@@ -141,5 +144,11 @@ public class ApplicationServiceConfig {
   public ResolveSalesSegmentsUseCase resolveSalesSegmentsUseCase(
       SalesSegmentsPersistencePort segmentsPersistencePort) {
     return new SalesSegmentsService(segmentsPersistencePort);
+  }
+
+  @Bean
+  public GetDailyProductSalesUseCase getDailyProductSalesUseCase(
+      OrderItemPersistencePort orderItemPersistencePort, TransactionPort transactionPort) {
+    return new InternalSalesStatsService(orderItemPersistencePort, transactionPort);
   }
 }

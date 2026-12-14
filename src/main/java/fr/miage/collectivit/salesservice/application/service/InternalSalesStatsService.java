@@ -1,9 +1,10 @@
 package fr.miage.collectivit.salesservice.application.service;
 
-import fr.miage.collectivit.salesservice.domain.model.OrderItemType;
-import fr.miage.collectivit.salesservice.domain.model.OrderStatus;
-import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.StoreDailyProductAggregateDto;
-import fr.miage.collectivit.salesservice.infrastructure.adapter.out.persistence.repository.OrderItemRepository;
+import fr.miage.collectivit.salesservice.domain.model.DailyProductSalesAggregate;
+import fr.miage.collectivit.salesservice.domain.model.DailyProductSalesAggregate.AnonymizedProductSaleRow;
+import fr.miage.collectivit.salesservice.domain.port.in.GetDailyProductSalesUseCase;
+import fr.miage.collectivit.salesservice.domain.port.out.OrderItemPersistencePort;
+import fr.miage.collectivit.salesservice.domain.port.out.TransactionPort;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -15,47 +16,36 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Computes strictly anonymized daily product sales aggregates per store for downstream
- * Observability Service synchronization (SLE-65).
+ * Pure application service computing strictly anonymized daily product sales aggregates per store
+ * for downstream Observability Service synchronization (SLE-65).
  */
-@Service
 @RequiredArgsConstructor
-public class InternalSalesStatsService {
+public class InternalSalesStatsService implements GetDailyProductSalesUseCase {
 
-  private static final List<OrderStatus> PAID_STATUSES =
-      List.of(OrderStatus.PAID, OrderStatus.COMPLETED);
+  private final OrderItemPersistencePort orderItemPersistencePort;
+  private final TransactionPort transactionPort;
 
-  private final OrderItemRepository orderItemRepository;
+  @Override
+  public List<DailyProductSalesAggregate> getDailyProductSales(LocalDate from, LocalDate to) {
+    return transactionPort.executeReadOnly(() -> computeDailyProductSales(from, to));
+  }
 
-  @Transactional(readOnly = true)
-  public List<StoreDailyProductAggregateDto> getDailyProductSales(LocalDate from, LocalDate to) {
+  private List<DailyProductSalesAggregate> computeDailyProductSales(LocalDate from, LocalDate to) {
     Instant fromInstant = from.atStartOfDay(ZoneOffset.UTC).toInstant();
     Instant toExclusive = to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
 
-    List<Object[]> rows =
-        orderItemRepository.findAnonymizedProductSalesBetween(
-            OrderItemType.PRODUCT, PAID_STATUSES, fromInstant, toExclusive);
+    List<AnonymizedProductSaleRow> rows =
+        orderItemPersistencePort.findAnonymizedProductSalesBetween(fromInstant, toExclusive);
 
     Map<AggregationKey, MutableAccumulator> grouped = new LinkedHashMap<>();
-    for (Object[] row : rows) {
-      if (row == null || row.length < 6 || row[0] == null || row[2] == null || row[3] == null) {
-        continue;
-      }
-      UUID storeUid = (UUID) row[0];
-      UUID productUid = (UUID) row[1];
-      String productName = ((String) row[2]).trim();
-      LocalDate metricDate = ((Instant) row[3]).atOffset(ZoneOffset.UTC).toLocalDate();
-      long qty = row[4] != null ? ((Number) row[4]).longValue() : 0L;
-      BigDecimal revenue = row[5] != null ? (BigDecimal) row[5] : BigDecimal.ZERO;
-
-      AggregationKey key = createKey(storeUid, metricDate, productName);
+    for (AnonymizedProductSaleRow row : rows) {
+      LocalDate metricDate = row.createdAt().atOffset(ZoneOffset.UTC).toLocalDate();
+      AggregationKey key = createKey(row.storeUid(), metricDate, row.productName());
       MutableAccumulator acc =
-          grouped.computeIfAbsent(key, ignored -> createAccumulator(productUid));
-      acc.add(qty, revenue);
+          grouped.computeIfAbsent(key, ignored -> createAccumulator(row.productUid()));
+      acc.add(row.quantity(), row.totalPrice());
     }
 
     return grouped.entrySet().stream()
@@ -63,7 +53,7 @@ public class InternalSalesStatsService {
             entry -> {
               AggregationKey k = entry.getKey();
               MutableAccumulator v = entry.getValue();
-              return new StoreDailyProductAggregateDto(
+              return new DailyProductSalesAggregate(
                   k.storeUid(),
                   k.metricDate(),
                   v.productUid,
@@ -72,9 +62,9 @@ public class InternalSalesStatsService {
                   v.revenueEur.setScale(2, RoundingMode.HALF_UP));
             })
         .sorted(
-            Comparator.comparing(StoreDailyProductAggregateDto::metricDate)
-                .thenComparing(StoreDailyProductAggregateDto::storeUid)
-                .thenComparing(StoreDailyProductAggregateDto::productName))
+            Comparator.comparing(DailyProductSalesAggregate::metricDate)
+                .thenComparing(DailyProductSalesAggregate::storeUid)
+                .thenComparing(DailyProductSalesAggregate::productName))
         .toList();
   }
 

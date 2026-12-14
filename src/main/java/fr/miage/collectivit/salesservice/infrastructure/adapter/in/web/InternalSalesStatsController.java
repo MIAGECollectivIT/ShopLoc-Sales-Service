@@ -1,6 +1,6 @@
 package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
 
-import fr.miage.collectivit.salesservice.application.service.InternalSalesStatsService;
+import fr.miage.collectivit.salesservice.domain.port.in.GetDailyProductSalesUseCase;
 import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.StoreDailyProductAggregateDto;
 import fr.miage.collectivit.salesservice.infrastructure.security.RequiresRole;
 import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
@@ -31,7 +31,7 @@ public class InternalSalesStatsController {
 
   private static final int DEFAULT_LOOKBACK_DAYS = 365;
 
-  private final InternalSalesStatsService internalSalesStatsService;
+  private final GetDailyProductSalesUseCase getDailyProductSalesUseCase;
 
   @GetMapping("/products-by-store")
   @RequiresRole(UserRole.ADMIN)
@@ -48,7 +48,18 @@ public class InternalSalesStatsController {
     if (effectiveFrom.isAfter(effectiveTo)) {
       return ResponseEntity.badRequest().build();
     }
-    return ResponseEntity.ok(
-        internalSalesStatsService.getDailyProductSales(effectiveFrom, effectiveTo));
+    List<StoreDailyProductAggregateDto> dtoList =
+        getDailyProductSalesUseCase.getDailyProductSales(effectiveFrom, effectiveTo).stream()
+            .map(
+                agg ->
+                    new StoreDailyProductAggregateDto(
+                        agg.storeUid(),
+                        agg.metricDate(),
+                        agg.productUid(),
+                        agg.productName(),
+                        agg.quantitySold(),
+                        agg.revenueEur()))
+            .toList();
+    return ResponseEntity.ok(dtoList);
   }
 }
