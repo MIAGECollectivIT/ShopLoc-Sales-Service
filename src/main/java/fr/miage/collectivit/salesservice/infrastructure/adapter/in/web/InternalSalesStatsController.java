@@ -1,0 +1,65 @@
+package fr.miage.collectivit.salesservice.infrastructure.adapter.in.web;
+
+import fr.miage.collectivit.salesservice.domain.port.in.GetDailyProductSalesUseCase;
+import fr.miage.collectivit.salesservice.infrastructure.adapter.in.web.dto.StoreDailyProductAggregateDto;
+import fr.miage.collectivit.salesservice.infrastructure.security.RequiresRole;
+import fr.miage.collectivit.salesservice.infrastructure.security.UserRole;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Internal analytics endpoint exposing strictly anonymized daily product sales aggregates per store
+ * for Observability Service decision support synchronization (SLE-65).
+ */
+@RestController
+@RequestMapping("/v1/sales/internal/stats")
+@RequiredArgsConstructor
+@Tag(
+    name = "Internal Sales Stats",
+    description = "Agrégats anonymisés des ventes produits pour l'Observability Service")
+public class InternalSalesStatsController {
+
+  private static final int DEFAULT_LOOKBACK_DAYS = 365;
+
+  private final GetDailyProductSalesUseCase getDailyProductSalesUseCase;
+
+  @GetMapping("/products-by-store")
+  @RequiresRole(UserRole.ADMIN)
+  @Operation(
+      summary = "Récupérer les agrégats journaliers anonymisés des ventes par produit",
+      description =
+          "Retourne les volumes journaliers vendus et le chiffre d'affaires par produit et par "
+              + "commerce sans aucune donnée personnelle client (SLE-65).")
+  public ResponseEntity<List<StoreDailyProductAggregateDto>> getDailyProductsByStore(
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    LocalDate effectiveTo = to != null ? to : LocalDate.now(ZoneOffset.UTC);
+    LocalDate effectiveFrom = from != null ? from : effectiveTo.minusDays(DEFAULT_LOOKBACK_DAYS);
+    if (effectiveFrom.isAfter(effectiveTo)) {
+      return ResponseEntity.badRequest().build();
+    }
+    List<StoreDailyProductAggregateDto> dtoList =
+        getDailyProductSalesUseCase.getDailyProductSales(effectiveFrom, effectiveTo).stream()
+            .map(
+                agg ->
+                    new StoreDailyProductAggregateDto(
+                        agg.storeUid(),
+                        agg.metricDate(),
+                        agg.productUid(),
+                        agg.productName(),
+                        agg.quantitySold(),
+                        agg.revenueEur()))
+            .toList();
+    return ResponseEntity.ok(dtoList);
+  }
+}
