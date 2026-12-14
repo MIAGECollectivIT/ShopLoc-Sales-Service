@@ -9,4 +9,3 @@ import java.time.LocalDate;
  */
 public record UserSalesActivityDto(
     String userHash, BigDecimal walletBalanceEur, LocalDate lastPurchaseDate) {}
-

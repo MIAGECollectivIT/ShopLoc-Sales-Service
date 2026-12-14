@@ -8,4 +8,3 @@ public interface GetUserSalesActivityUseCase {
 
   List<UserSalesActivityAggregate> getUserSalesActivity(LocalDate from, LocalDate to);
 }
-
