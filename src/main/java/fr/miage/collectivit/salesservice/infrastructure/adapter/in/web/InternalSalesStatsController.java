@@ -52,4 +52,3 @@ public class InternalSalesStatsController {
         internalSalesStatsService.getDailyProductSales(effectiveFrom, effectiveTo));
   }
 }
-

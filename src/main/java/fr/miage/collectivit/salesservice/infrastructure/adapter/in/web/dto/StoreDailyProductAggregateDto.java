@@ -15,4 +15,3 @@ public record StoreDailyProductAggregateDto(
     String productName,
     long quantitySold,
     BigDecimal revenueEur) {}
-

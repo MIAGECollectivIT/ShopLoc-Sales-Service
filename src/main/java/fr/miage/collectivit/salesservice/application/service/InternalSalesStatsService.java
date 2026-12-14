@@ -52,9 +52,9 @@ public class InternalSalesStatsService {
       long qty = row[4] != null ? ((Number) row[4]).longValue() : 0L;
       BigDecimal revenue = row[5] != null ? (BigDecimal) row[5] : BigDecimal.ZERO;
 
-      AggregationKey key = new AggregationKey(storeUid, metricDate, productName);
+      AggregationKey key = createKey(storeUid, metricDate, productName);
       MutableAccumulator acc =
-          grouped.computeIfAbsent(key, ignored -> new MutableAccumulator(productUid));
+          grouped.computeIfAbsent(key, ignored -> createAccumulator(productUid));
       acc.add(qty, revenue);
     }
 
@@ -78,6 +78,14 @@ public class InternalSalesStatsService {
         .toList();
   }
 
+  private AggregationKey createKey(UUID storeUid, LocalDate metricDate, String productName) {
+    return new AggregationKey(storeUid, metricDate, productName);
+  }
+
+  private MutableAccumulator createAccumulator(UUID productUid) {
+    return new MutableAccumulator(productUid);
+  }
+
   private record AggregationKey(UUID storeUid, LocalDate metricDate, String productName) {}
 
   private static final class MutableAccumulator {
@@ -95,4 +103,3 @@ public class InternalSalesStatsService {
     }
   }
 }
-
