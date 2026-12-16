@@ -41,4 +41,6 @@ public interface OrderPersistencePort {
   List<Order> findSettledOrdersByStoreUid(UUID storeUid);
 
   Map<String, Instant> findLastPurchaseByCustomerBetween(Instant fromInstant, Instant toExclusive);
+
+  List<Order> findOrdersCreatedBetween(Instant fromInstant, Instant toExclusive);
 }

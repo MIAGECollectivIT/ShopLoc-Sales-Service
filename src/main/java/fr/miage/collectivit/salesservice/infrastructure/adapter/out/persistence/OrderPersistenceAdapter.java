@@ -108,4 +108,9 @@ public class OrderPersistenceAdapter implements OrderPersistencePort {
     }
     return result;
   }
+
+  @Override
+  public List<Order> findOrdersCreatedBetween(Instant fromInstant, Instant toExclusive) {
+    return mapper.toDomainList(orderRepository.findOrdersCreatedBetween(fromInstant, toExclusive));
+  }
 }

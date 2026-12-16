@@ -150,8 +150,13 @@ public class ApplicationServiceConfig {
       OrderItemPersistencePort orderItemPersistencePort,
       OrderPersistencePort orderPersistencePort,
       WalletPersistencePort walletPersistencePort,
+      PhysicalSaleTransactionPersistencePort physicalSaleTransactionPersistencePort,
       TransactionPort transactionPort) {
     return new InternalSalesStatsService(
-        orderItemPersistencePort, orderPersistencePort, walletPersistencePort, transactionPort);
+        orderItemPersistencePort,
+        orderPersistencePort,
+        walletPersistencePort,
+        physicalSaleTransactionPersistencePort,
+        transactionPort);
   }
 }

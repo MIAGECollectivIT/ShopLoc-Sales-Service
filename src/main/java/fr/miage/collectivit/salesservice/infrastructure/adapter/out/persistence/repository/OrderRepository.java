@@ -79,4 +79,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
           + "GROUP BY o.customerId")
   List<Object[]> findLastPurchaseByCustomerBetween(
       @Param("fromInstant") Instant fromInstant, @Param("toExclusive") Instant toExclusive);
+
+  @EntityGraph(attributePaths = GRAPH_ITEMS)
+  @Query(
+      "SELECT DISTINCT o FROM Order o "
+          + "WHERE o.createdAt >= :fromInstant AND o.createdAt < :toExclusive "
+          + "ORDER BY o.createdAt ASC")
+  List<Order> findOrdersCreatedBetween(
+      @Param("fromInstant") Instant fromInstant, @Param("toExclusive") Instant toExclusive);
 }
